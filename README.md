@@ -1,2 +1,67 @@
-# ladewurm-d200neo
-Unofficial battery app for the SkyRC D200neo
+# Ladewurm
+
+**Unofficial battery app for the SkyRC D200neo** · [Deutsch](#deutsch)
+
+An Android app that controls the SkyRC D200neo charger over Bluetooth. You add each battery once and get one QR code for it. You pick the side and the function when you start.
+
+> **Safety:** Use at your own risk. Never leave batteries unattended while charging, and check battery type, cell count and current on the charger's display before every start. Ladewurm is not a SkyRC product.
+
+## Test version
+
+This app is still being tested. Tested with: **SkyRC D200neo, model 100196, hardware 1.00, firmware 3.26**. Other devices and versions have not been checked. You find your version on the charger under "System Info".
+
+| Function | Checked on a real charger |
+|---|---|
+| Connecting, live data | yes |
+| Balance charge on side A, start and stop | yes |
+| Balance charge on side B, start | yes |
+| Charge without balancing | not yet |
+| Storage | not yet |
+| Discharge | not yet |
+| Battery measurement | not yet |
+| Complete charge | not yet |
+
+## Install
+
+Download [ladewurm.apk](https://github.com/Sandwerk42/ladewurm-d200neo/raw/main/download/ladewurm.apk) to your Android phone and open it. After that the app finds new versions itself.
+
+Your batteries, device code and history stay on the phone. The app only goes online to look for updates on this page. You can turn that off in the options. The app is in English, German can be selected in the options.
+
+## Build
+
+`build.sh` lists the tools it needs. Signing needs your own key in `signatur/`, which is not part of this repository. Tests: `node --test tests/*.test.js`
+
+## License
+
+[MIT](LICENSE). Included libraries: jsQR (Apache 2.0, see `lib/jsqr-LICENSE`) and qrcode-generator (MIT, notice in `assets/qrcode.js`).
+
+The Bluetooth protocol is based on the documentation of [ha-skyrc](https://github.com/lightheaded/ha-skyrc), [pyskyrc](https://pypi.org/project/pyskyrc/) and [SkyCharger](https://github.com/sidhantgoel/SkyCharger), all under the MIT license. Thank you!
+
+---
+
+## Deutsch
+
+**Inoffizielle Akku-App für das SkyRC D200neo**
+
+Android-App, die das Ladegerät SkyRC D200neo per Bluetooth steuert. Jeder Akku wird einmal angelegt und bekommt einen QR-Code. Seite und Funktion wählt man beim Start.
+
+> **Sicherheit:** Benutzung auf eigene Gefahr. Lass Akkus beim Laden nie unbeaufsichtigt und prüfe vor jedem Start Akkutyp, Zellenzahl und Strom am Display des Ladegeräts. Ladewurm ist kein Produkt von SkyRC.
+
+### Testversion
+
+Die App wird noch getestet, und zwar mit: **SkyRC D200neo, Modell 100196, Hardware 1.00, Firmware 3.26**. Andere Geräte und Versionen sind nicht geprüft. Deine Version steht am Ladegerät unter „System Info“.
+
+| Funktion | Am echten Ladegerät geprüft |
+|---|---|
+| Verbinden, Live-Daten | ja |
+| Balance-Laden auf Seite A, Start und Stopp | ja |
+| Balance-Laden auf Seite B, Start | ja |
+| Laden ohne Balance | noch nicht |
+| Lagern | noch nicht |
+| Entladen | noch nicht |
+| Akku messen | noch nicht |
+| Vollständiger Ladevorgang | noch nicht |
+
+**Installieren:** [ladewurm.apk](https://github.com/Sandwerk42/ladewurm-d200neo/raw/main/download/ladewurm.apk) auf das Android-Handy laden und öffnen. Danach findet die App neue Versionen selbst. Die App startet auf Englisch, Deutsch lässt sich in den Optionen einstellen.
+
+Akkus, Gerätecode und Verlauf bleiben auf dem Handy. Ins Internet geht die App nur, um auf dieser Seite nach Updates zu suchen. Das lässt sich in den Optionen abschalten.

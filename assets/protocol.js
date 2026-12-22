@@ -1,0 +1,233 @@
+'use strict';
+if (typeof require !== 'undefined') Object.assign(globalThis, require('./texts.js'));
+// Befehle, Grenzwerte und Prüfungen für das SkyRC D200neo (Modell 100196).
+// Grundlage: PROTOCOL.md aus lightheaded/ha-skyrc und die D200-Nex-Daten aus sidhantgoel/SkyCharger.
+// Das Ladegerät prüft Startwerte selbst kaum. Deshalb gilt: nur startFrame() darf Startbefehle bauen.
+
+const COMMAND = { STATUS: 0x55, PROGRAM: 0x5f, MEASURE: 0x58, START: 0x05, STOP: 0xfe };
+const SIDES = { A: 1, B: 2 };
+// Namen wie im Menü des Ladegeräts. Die Texte hier sind Schlüssel für t().
+const MODES = {
+  balance: { code: 0, name: 'Balance-Laden', question: '{0} auf Seite {1} mit Balance laden?', doing: 'Balance-Laden' },
+  charge: { code: 1, name: 'Laden', question: '{0} auf Seite {1} ohne Balance laden?', doing: 'Laden' },
+  storage: { code: 3, name: 'Lagern', question: '{0} auf Seite {1} lagern?', doing: 'Lagern' },
+  discharge: { code: 2, name: 'Entladen', question: '{0} auf Seite {1} entladen?', doing: 'Entladen' },
+};
+
+// Spannungen je Zelle in mV. charge und storage stehen so in der Anleitung des D200neo, Seite 6, ebenso maxC,
+// der übliche höchste Ladestrom im Verhältnis zur Kapazität. min: darunter startet die App nicht (tiefentladen).
+const CHEMISTRIES = {
+  LiPo: { code: 0, charge: 4200, cutoff: 3300, storage: 3800, min: 3000, maxC: 1 },
+  LiIon: { code: 1, charge: 4100, cutoff: 3200, storage: 3700, min: 2500, maxC: 1 },
+  LiFe: { code: 2, charge: 3650, cutoff: 2900, storage: 3300, min: 2000, maxC: 4 },
+  LiHV: { code: 3, charge: 4350, cutoff: 3400, storage: 3850, min: 3000, maxC: 1 },
+};
+const LIMITS = { cells: [1, 6], capacity: [50, 50000], chargeA: [0.1, 20], dischargeA: [0.1, 2] };
+
+const STATE = { WORKING: 1, IDLE: 2, DONE: 3, ERROR: 4, READY: 5 };
+const STATE_NAMES = { 1: 'läuft', 2: 'bereit', 3: 'fertig', 4: 'Fehler', 5: 'bereit', 6: 'Standby', 7: 'Netzteilbetrieb' };
+const ERRORS = {
+  1: 'Ladegerät zu heiß', 2: 'Akku zu heiß', 3: 'Eingangsspannung zu niedrig', 4: 'Eingangsspannung zu hoch',
+  5: 'Zeitlimit erreicht', 6: 'Kapazitätslimit erreicht', 7: 'Akku verpolt', 11: 'Verbindung zum Akku unterbrochen',
+  12: 'Zellspannung ungültig', 13: 'Balancer-Stecker prüfen', 14: 'kein Akku', 15: 'falsche Zellenzahl',
+  16: 'Hauptstecker prüfen', 17: 'Akku war schon voll', 18: 'Laden nicht nötig', 19: 'Zellspannung zu hoch',
+  20: 'Verbindung unterbrochen', 21: 'Verbindung unterbrochen', 22: 'Verbindung unterbrochen', 23: 'Akkufehler',
+};
+
+const stateName = state => STATE_NAMES[state] ? t(STATE_NAMES[state]) : t('Zustand {0}', state);
+
+function frame(command, args) {
+  const payload = [command, ...args];
+  return Uint8Array.from([0x0f, payload.length + 1, ...payload, payload.reduce((sum, b) => sum + b, 0) & 0xff]);
+}
+
+const statusFrame = side => frame(COMMAND.STATUS, [SIDES[side]]);
+// Diese Abfrage enthält den vierstelligen Gerätecode, jede Ziffer als eigenes Byte.
+// Bei falschem Code blendet das Ladegerät den richtigen auf seinem Display ein.
+const programFrame = (side, code) => frame(COMMAND.PROGRAM, [SIDES[side], ...[...code].map(Number)]);
+const validCode = code => /^\d{4}$/.test(code);
+const codeAccepted = f => f[12] === 1;
+const measureFrame = side => frame(COMMAND.MEASURE, [SIDES[side]]);
+const stopFrame = side => frame(COMMAND.STOP, [SIDES[side]]);
+
+/** Gibt eine Liste verständlicher Fehler zurück, leer wenn alles passt. */
+function batteryProblems(battery) {
+  const problems = [];
+  const inRange = (value, [min, max]) => typeof value === 'number' && value >= min && value <= max;
+  if (!battery.name || !battery.name.trim()) problems.push(t('Bitte einen Namen eingeben.'));
+  if (!Object.hasOwn(CHEMISTRIES, battery.type)) problems.push(t('Akkutyp fehlt.'));
+  if (!Number.isInteger(battery.cells) || !inRange(battery.cells, LIMITS.cells)) problems.push(t('Zellenzahl: 1 bis 6.'));
+  if (!inRange(battery.capacity, LIMITS.capacity)) problems.push(t('Kapazität: 50 bis 50000 mAh.'));
+  if (!inRange(battery.chargeA, LIMITS.chargeA)) problems.push(t('Ladestrom: 0,1 bis 20 A.'));
+  if (!inRange(battery.dischargeA, LIMITS.dischargeA)) problems.push(t('Entladestrom: 0,1 bis 2 A.'));
+  return problems;
+}
+
+function program(battery, mode) {
+  const chemistry = CHEMISTRIES[battery.type];
+  const discharging = mode === 'discharge';
+  const onlyCharging = mode === 'charge';
+  return {
+    chemistry: chemistry.code,
+    cells: battery.cells,
+    mode: MODES[mode].code,
+    // Werte, die eine Funktion nicht kennt, bleiben null.
+    charge: discharging ? 0 : Math.round(battery.chargeA * 10),
+    discharge: onlyCharging ? 0 : Math.round(battery.dischargeA * 10),
+    lower: onlyCharging ? 0 : mode === 'storage' ? chemistry.storage : chemistry.cutoff,
+    upper: discharging ? 0 : mode === 'storage' ? chemistry.storage : chemistry.charge,
+  };
+}
+
+function startFrame(side, battery, mode) {
+  if (!Object.hasOwn(SIDES, side) || !Object.hasOwn(MODES, mode)) throw new Error('Seite oder Modus fehlt.');
+  const problems = batteryProblems(battery);
+  if (problems.length) throw new Error(problems.join(' '));
+  const p = program(battery, mode);
+  return frame(COMMAND.START, [
+    SIDES[side], p.chemistry, p.cells, p.mode, p.charge, p.discharge,
+    p.lower >> 8, p.lower & 0xff, p.upper >> 8, p.upper & 0xff, 0, 0, 0, 0, 0, 0,
+  ]);
+}
+
+const signedByte = b => (b > 127 ? b - 256 : b);
+
+function parseStatus(f) {
+  const word = i => f[i] * 256 + f[i + 1];
+  const slots = [0, 1, 2, 3, 4, 5].map(i => word(17 + i * 2));
+  // Leere Steckplätze liefern nur Rauschen bis etwa 0,1 V.
+  const count = slots.filter(mv => mv > 1000).length;
+  const status = {
+    side: f[3] === 1 ? 'A' : 'B',
+    state: f[4],
+    seconds: word(7),
+    volts: word(9) === 0xffff ? 0 : word(9) / 1000,
+    amps: word(11) === 0xffff ? 0 : word(11) / 1000,
+    // Akku-Temperatur nur mit eingestecktem Fühler, sonst liefert das Ladegerät 0.
+    batteryTemp: signedByte(f[13]) || null,
+    chargerTemp: signedByte(f[14]) || null,
+    cells: slots.slice(0, count),
+    cellsValid: slots.slice(0, count).every(mv => mv > 1000),
+    capacity: 0,
+    error: '',
+  };
+  if (status.state === STATE.ERROR) {
+    const code = f[5] || f[6];
+    status.error = ERRORS[code] ? t(ERRORS[code]) : t('Fehlercode {0}', code);
+  } else {
+    status.capacity = word(5);
+  }
+  return status;
+}
+
+/** Warnt, wenn der Ladestrom über dem liegt, was die Anleitung für diesen Akkutyp nennt. Sonst leer. */
+function currentWarning(battery, mode) {
+  const rate = battery.chargeA / (battery.capacity / 1000);
+  const { maxC } = CHEMISTRIES[battery.type];
+  if (mode === 'discharge' || rate <= maxC * 1.05) return '';
+  return t('{0} A sind {1} C. Für {2} nennt die Anleitung höchstens {3} C, hier also {4} A.',
+    decimal(battery.chargeA, 1), decimal(rate, 1), battery.type, maxC, decimal(maxC * battery.capacity / 1000, 1));
+}
+
+/** Wattstunden aus dem Verlauf [Sekunden, Volt, Ampere, mAh]. Das Ladegerät liefert sie per Bluetooth nicht. */
+function wattHours(points) {
+  let sum = 0;
+  points.forEach((point, i) => {
+    const before = points[i - 1] || [0, point[1], 0, 0];
+    sum += (point[3] - before[3]) * (point[1] + before[1]) / 2;
+  });
+  return sum / 1000;
+}
+
+/** Spannung (mV) und Innenwiderstand (mOhm) je Zelle. Widerstand null heißt: kein Wert vom Ladegerät. */
+function parseMeasurement(f) {
+  const cells = [];
+  // Der erste Eintrag ab Byte 4 ist der ganze Akku, danach folgen die Zellen.
+  for (let i = 8; i + 4 < f.length && cells.length < 6; i += 4) {
+    const mv = f[i] * 256 + f[i + 1];
+    if (mv <= 1000) continue;
+    const raw = (f[i + 2] & 0x7f) * 256 + f[i + 3];
+    const mohm = f[i + 2] & 0x80 ? raw / 10 : raw;
+    cells.push({ mv, mohm: mohm || null });
+  }
+  return cells;
+}
+
+/** Vergleicht, was das Ladegerät eingestellt hat, mit dem, was gestartet werden sollte. */
+function programMatches(f, battery, mode) {
+  const p = program(battery, mode);
+  const sameCurrents = (mode === 'discharge' || f[8] === p.charge) && (mode === 'charge' || f[9] === p.discharge);
+  return f[5] === p.chemistry && f[6] === p.cells && f[7] === p.mode && sameCurrents;
+}
+
+/** Gründe, warum dieser Akku auf dieser Seite jetzt nicht gestartet werden darf. */
+function startBlockers(battery, status, mode) {
+  if (!status) return [t('Noch keine Daten vom Ladegerät.')];
+  if (status.state === STATE.WORKING) return [t('Auf dieser Seite läuft schon etwas.')];
+  if (![STATE.IDLE, STATE.DONE, STATE.READY].includes(status.state)) {
+    return [status.error || t('Die Seite ist nicht bereit: {0}', stateName(status.state))];
+  }
+  if (!status.cells.length) return [t('Kein Akku erkannt. Ist der Balancer-Stecker eingesteckt?')];
+  if (!status.cellsValid) return [t('Zellen unklar erkannt. Bitte den Balancer-Stecker prüfen.')];
+  const blockers = [];
+  if (status.cells.length !== battery.cells) {
+    blockers.push(t('Angeschlossen sind {0} Zellen, dieser Akku hat {1}.', status.cells.length, battery.cells));
+  }
+  const { min, charge, cutoff } = CHEMISTRIES[battery.type];
+  const lowest = Math.min(...status.cells);
+  if (mode === 'discharge' && lowest >= min && lowest <= cutoff) blockers.push(t('Der Akku ist schon bei {0} je Zelle oder darunter.', volts(cutoff)));
+  if (lowest < min) blockers.push(t('Mindestens eine Zelle ist unter {0}. Der Akku ist tiefentladen.', volts(min)));
+  if (Math.max(...status.cells) > charge + 30) blockers.push(t('Mindestens eine Zelle ist über {0}. Stimmt der Akkutyp?', volts(charge)));
+  return blockers;
+}
+
+const volts = mv => decimal(mv / 1000, 2) + ' V';
+
+/** Setzt Antworten zusammen, die in mehreren Stücken ankommen, und prüft die Prüfsumme. */
+class FrameReader {
+  constructor() { this.buffer = []; }
+  push(bytes) {
+    this.buffer.push(...bytes);
+    const frames = [];
+    while (this.buffer.length) {
+      const start = this.buffer.indexOf(0x0f);
+      if (start < 0) { this.buffer = []; break; }
+      this.buffer.splice(0, start);
+      if (this.buffer.length < 2) break;
+      const length = this.buffer[1] + 2;
+      if (this.buffer.length < length) break;
+      const candidate = this.buffer.slice(0, length);
+      const sum = candidate.slice(2, -1).reduce((total, b) => total + b, 0) & 0xff;
+      if (length > 3 && sum === candidate[length - 1]) {
+        frames.push(candidate);
+        this.buffer.splice(0, length);
+      } else {
+        this.buffer.shift();
+      }
+    }
+    return frames;
+  }
+}
+
+// QR-Inhalt: alle Akkudaten, damit der Aufkleber auch auf einem neuen Handy funktioniert.
+function toQrText(b) {
+  return ['AKKU1', b.id, b.type, b.cells, b.capacity, b.chargeA, b.dischargeA, encodeURIComponent(b.name)].join(';');
+}
+
+function fromQrText(text) {
+  const parts = String(text).split(';');
+  if (parts.length !== 8 || parts[0] !== 'AKKU1' || !/^[a-z0-9]{4,20}$/.test(parts[1])) return null;
+  try {
+    const battery = {
+      id: parts[1], type: parts[2], cells: Number(parts[3]), capacity: Number(parts[4]),
+      chargeA: Number(parts[5]), dischargeA: Number(parts[6]), name: decodeURIComponent(parts[7]).slice(0, 40),
+    };
+    return batteryProblems(battery).length ? null : battery;
+  } catch {
+    return null;
+  }
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = { currentWarning, wattHours, measureFrame, parseMeasurement, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
+}

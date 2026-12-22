@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ladewurm</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="home">
+  <header class="link"><h1>Ladewurm</h1><button id="openOptions">Optionen</button></header>
+  <p id="subtitle">Testversion, inoffizielle Akku-App für das SkyRC D200neo</p>
+  <div class="link"><p id="linkText" role="status"></p><button id="connect"></button></div>
+  <div id="devices"></div>
+  <button id="update" hidden></button>
+  <p id="silent" role="status" hidden>Verbunden, aber das Ladegerät antwortet nicht. Ist es per USB am PC angeschlossen? Dann zieh das Kabel ab.</p>
+  <div class="sides" id="sides"></div>
+  <button id="scan" class="main">QR-Code scannen</button>
+  <h2>Meine Akkus</h2>
+  <div id="batteries"></div>
+  <div class="row"><button id="add">Akku anlegen</button><button id="print">Aufkleber drucken</button></div>
+  <details id="protocol"><summary>Verbindungsprotokoll</summary><button id="copyLog">Kopieren</button><pre id="log"></pre></details>
+</main>
+
+<main id="use" hidden>
+  <button class="back">Zurück</button>
+  <h1 id="useName"></h1>
+  <p id="useFacts"></p>
+  <h2>Seite</h2>
+  <div class="choice" id="sideChoice"></div>
+  <h2>Was tun?</h2>
+  <div class="choice" id="modeChoice"></div>
+  <p id="useHint" role="status"></p>
+  <button id="start" class="main" disabled></button>
+  <button id="measure" disabled>Akku messen</button>
+  <div id="measured"></div>
+  <div class="row"><button id="showQr">QR-Code</button><button id="edit">Bearbeiten</button></div>
+</main>
+
+<main id="form" hidden>
+  <button class="back">Zurück</button>
+  <h1 id="formTitle"></h1>
+  <form id="batteryForm" novalidate>
+    <label>Name<input id="fName" maxlength="40" autocomplete="off" placeholder="z. B. Heli 1"></label>
+    <label>Akkutyp<select id="fType">
+      <option value="LiPo">LiPo (4,20 V)</option><option value="LiHV">LiHV (4,35 V)</option>
+      <option value="LiIon">Li-Ion (4,10 V)</option><option value="LiFe">LiFe (3,65 V)</option></select></label>
+    <label>Zellen (S)<select id="fCells"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+    <label>Kapazität (mAh)<input id="fCapacity" inputmode="numeric"></label>
+    <label>Ladestrom (A)<input id="fCharge" inputmode="decimal"></label>
+    <p id="rate"></p>
+    <label>Entladestrom (A, höchstens 2)<input id="fDischarge" inputmode="decimal"></label>
+    <p id="formError" class="bad" role="alert"></p>
+    <button class="main">Speichern</button>
+    <button type="button" id="remove">Akku löschen</button>
+  </form>
+</main>
+
+<main id="live" hidden>
+  <button class="back">Zurück</button>
+  <h1 id="liveTitle"></h1>
+  <p id="liveState" role="status"></p>
+  <dl id="liveValues"></dl>
+  <button id="liveStop" class="main">Stopp</button>
+  <section id="liveCells"><h2>Zellen</h2><div id="cellRows"></div><p id="spread"></p></section>
+  <section id="liveChart"><h2>Verlauf</h2><div id="charts"></div></section>
+</main>
+
+<main id="options" hidden>
+  <button class="back">Zurück</button>
+  <h1>Optionen</h1>
+  <h2>Sprache</h2>
+  <div class="choice three" id="languageChoice"></div>
+  <h2>Hintergrund</h2>
+  <div class="choice three" id="themeChoice"></div>
+  <h2>Funktionen</h2>
+  <div class="switches" id="functionSwitches"></div>
+  <p id="optionsHint" role="status"></p>
+  <h2>Anzeige</h2>
+  <div class="switches" id="displaySwitches"></div>
+  <p>Stopp, Fehler und Warnungen sind immer sichtbar.</p>
+  <h2>Ladegerät</h2>
+  <button id="code">Gerätecode ändern</button>
+  <section id="updates" hidden>
+    <h2>Updates</h2>
+    <div class="switches" id="updateSwitch"></div>
+    <button id="checkUpdate">Jetzt suchen</button>
+    <p id="updateText" role="status"></p>
+  </section>
+  <h2>Testversion</h2>
+  <p>Getestet mit: SkyRC D200neo, Modell 100196, Hardware 1.00, Firmware 3.26. Andere Geräte und Versionen sind nicht geprüft.</p>
+  <p>Am echten Ladegerät geprüft: Verbinden, Live-Daten, Balance-Laden auf Seite A starten und stoppen, auf Seite B starten.</p>
+  <p>Noch nicht geprüft: Laden ohne Balance, Lagern, Entladen, Akku messen und ein vollständiger Ladevorgang.</p>
+  <h2>Sicherheit</h2>
+  <p>Benutzung auf eigene Gefahr. Lass Akkus beim Laden nie unbeaufsichtigt und prüfe vor jedem Start Akkutyp, Zellenzahl und Strom am Display des Ladegeräts. Ladewurm ist keine App von SkyRC.</p>
+</main>
+
+<main id="qr" hidden>
+  <button class="back">Zurück</button>
+  <h1 id="qrName"></h1>
+  <div id="qrImage"></div>
+  <p>Diesen einen Code auf den Akku kleben. Seite und Laden oder Lagern wählst du nach dem Scannen.</p>
+</main>
+
+<main id="camera" hidden>
+  <button class="back">Zurück</button>
+  <h1>QR-Code scannen</h1>
+  <video id="video" playsinline muted></video>
+  <p id="cameraHint" role="status"></p>
+</main>
+
+<section id="labels"></section>
+
+<dialog id="ask"><p id="askText"></p><input id="askInput" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Gerätecode" hidden><div class="row"><button id="askNo">Abbrechen</button><button id="askYes" class="main"></button></div></dialog>
+<script src="qrcode.js"></script>
+<script src="jsqr.js"></script>
+<script src="texts.js"></script>
+<script src="protocol.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

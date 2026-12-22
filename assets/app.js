@@ -1,0 +1,983 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join(' ');
+const POLL_MS = 500;
+const ANSWER_MS = 2500;
+
+// ---------- Speicher ----------
+
+function load(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { log(t('Speichern fehlgeschlagen')); }
+}
+
+let batteries = load('akkus.v1', []).filter(b => !batteryProblems(b).length);
+const jobs = load('jobs.v1', {}); // Was diese App je Seite gestartet hat, nur für die Anzeige.
+const status = { A: null, B: null };
+let current = null;
+let picked = { side: '', mode: '' };
+let editing = null;
+let connected = false;
+let busy = false;
+
+function log(text) {
+  const time = new Date().toLocaleTimeString(locale());
+  $('log').textContent = ($('log').textContent + `${time} ${text}\n`).slice(-6000);
+}
+
+// ---------- Optionen ----------
+
+const LANGUAGES = [['en', 'English'], ['de', 'Deutsch']];
+const THEMES = [['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']];
+const DISPLAYS = [
+  ['cells', 'Zellspannungen'],
+  ['power', 'Leistung in Watt'],
+  ['temperature', 'Temperatur'],
+  ['chart', 'Verlauf von Spannung und Strom'],
+  ['measure', 'Akku messen'],
+  ['labels', 'Aufkleber drucken'],
+  ['protocol', 'Verbindungsprotokoll'],
+];
+const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, ...load('optionen.v1', {}) };
+const shown = key => !options.hidden.includes(key);
+
+function applyTheme() {
+  const night = window.Ladegeraet ? window.Ladegeraet.isNight() : matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = options.theme === 'dark' || (options.theme === 'auto' && night);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  window.Ladegeraet?.setDark(dark);
+}
+applyTheme();
+matchMedia('(prefers-color-scheme: dark)').onchange = applyTheme;
+
+function switchRow(key, text) {
+  const label = element('label', text);
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.id = 'show-' + key;
+  box.checked = shown(key);
+  box.onchange = () => {
+    const hidden = options.hidden.filter(other => other !== key);
+    if (!box.checked) hidden.push(key);
+    // Ohne Funktion könnte man keinen Akku mehr starten.
+    if (Object.keys(MODES).every(mode => hidden.includes(mode))) {
+      box.checked = true;
+      $('optionsHint').textContent = t('Mindestens eine Funktion muss sichtbar bleiben.');
+      return;
+    }
+    $('optionsHint').textContent = '';
+    options.hidden = hidden;
+    save('optionen.v1', options);
+    render();
+  };
+  label.append(box);
+  return label;
+}
+
+function optionButton(key, value, title, apply) {
+  const button = element('button', title);
+  button.setAttribute('aria-pressed', options[key] === value);
+  button.onclick = () => {
+    options[key] = value;
+    save('optionen.v1', options);
+    apply();
+    openOptions();
+  };
+  return button;
+}
+
+function openOptions() {
+  $('languageChoice').replaceChildren(...LANGUAGES.map(([value, title]) => optionButton('language', value, title, applyLanguage)));
+  $('themeChoice').replaceChildren(...THEMES.map(([value, title]) => optionButton('theme', value, t(title), applyTheme)));
+  $('functionSwitches').replaceChildren(...Object.entries(MODES).map(([key, mode]) => switchRow(key, t(mode.name))));
+  $('displaySwitches').replaceChildren(...DISPLAYS.map(([key, text]) => switchRow(key, t(text))));
+  const auto = element('label', t('Beim Start nach Updates suchen'));
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = options.autoUpdate;
+  box.onchange = () => { options.autoUpdate = box.checked; save('optionen.v1', options); };
+  auto.append(box);
+  $('updateSwitch').replaceChildren(auto);
+  $('optionsHint').textContent = '';
+  if (view !== 'options') show('options');
+}
+
+// ---------- Verbindung: Android-App oder Bluetooth im PC-Browser ----------
+
+const FFE0 = '0000ffe0-0000-1000-8000-00805f9b34fb';
+const FFE1 = '0000ffe1-0000-1000-8000-00805f9b34fb';
+const reader = new FrameReader();
+
+const androidLink = window.Ladegeraet && {
+  connect() { window.Ladegeraet.scan(); },
+  send(frame) { window.Ladegeraet.send(hex(frame)); },
+  close() { window.Ladegeraet.close(); },
+};
+
+const browserLink = {
+  async connect() {
+    if (!navigator.bluetooth) throw new Error(t('Dieser Browser kann kein Bluetooth. Bitte Edge oder Chrome benutzen.'));
+    const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [FFE0] });
+    this.device = device;
+    device.ongattserverdisconnected = () => onLinkEvent('error', t('Verbindung getrennt.'));
+    setLinkText('Verbinde …');
+    const server = await device.gatt.connect();
+    this.channel = await (await server.getPrimaryService(FFE0)).getCharacteristic(FFE1);
+    this.channel.oncharacteristicvaluechanged = event => {
+      const view = event.target.value;
+      onBytes(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+    };
+    await this.channel.startNotifications();
+    await wait(600); // Direkt nach dem Verbinden wird der erste Befehl sonst verschluckt.
+    onLinkEvent('ready', device.name || t('Ladegerät'));
+  },
+  send(frame) { return this.channel.writeValueWithoutResponse(frame); },
+  close() { this.device?.gatt.disconnect(); },
+};
+const link = androidLink || browserLink;
+
+let linkMessage = ['Nicht verbunden'];
+function setLinkText(...message) {
+  linkMessage = message;
+  $('linkText').textContent = t(...message);
+}
+
+async function connect() {
+  $('connect').disabled = true;
+  $('devices').replaceChildren();
+  setLinkText('Suche Ladegerät …');
+  try {
+    await link.connect();
+  } catch (error) {
+    onLinkEvent('error', error.name === 'NotFoundError' ? t('Kein Ladegerät ausgewählt.') : error.message);
+  }
+}
+
+/** Ereignisse der Verbindung. Die Android-App ruft diese Funktion direkt auf. */
+function onLinkEvent(type, value, extra) {
+  if (type === 'data') { onBytes(value.split(' ').map(b => parseInt(b, 16))); return; }
+  // Bei Meldungen steht in extra der Wert für {0}.
+  log(type === 'device' ? `${type} ${value} ${extra}` : `${type} ${t(value, extra && t(extra))}`);
+  if (type === 'device') offerDevice(value, extra);
+  if (type === 'state') setLinkText(value, extra);
+  if (type === 'scanEnd') {
+    $('connect').disabled = false;
+    setLinkText($('devices').childElementCount ? 'Tippe dein Ladegerät an:' : 'Kein Ladegerät gefunden. Ist es an und die SkyRC-App geschlossen?');
+  }
+  if (type === 'ready') {
+    connected = true;
+    $('devices').replaceChildren();
+    $('connect').disabled = false;
+    render();
+    setLinkText('Verbunden mit {0}', value);
+    poll();
+  }
+  if (type === 'error') {
+    disconnected();
+    setLinkText(value, extra && t(extra));
+  }
+}
+
+function disconnected() {
+  $('silent').hidden = true;
+  connected = false;
+  status.A = status.B = null;
+  $('connect').disabled = false;
+  render();
+}
+
+function offerDevice(address, name) {
+  if (address === load('charger.v1', '')) { window.Ladegeraet.connect(address, name); return; }
+  const button = document.createElement('button');
+  button.textContent = name;
+  button.onclick = () => {
+    save('charger.v1', address);
+    $('devices').replaceChildren();
+    window.Ladegeraet.connect(address, name);
+  };
+  if (/charger|skyrc|d200/i.test(name)) $('devices').prepend(button);
+  else $('devices').append(button);
+}
+
+// ---------- Fragen und Antworten: immer nur ein Befehl gleichzeitig ----------
+
+let waiting = null;
+let queue = Promise.resolve();
+
+function onBytes(bytes) {
+  for (const frame of reader.push(bytes)) {
+    if (frame[2] !== COMMAND.STATUS) log(t('empfangen {0}', hex(frame)));
+    // Bestätigungen für Start und Stopp nennen nicht immer die Seite.
+    const isAck = frame[2] === COMMAND.START || frame[2] === COMMAND.STOP;
+    if (waiting && waiting.command === frame[2] && (isAck || waiting.side === frame[3])) waiting.resolve(frame);
+  }
+}
+
+function request(frame) {
+  const answer = queue.then(() => new Promise((resolve, reject) => {
+    if (!connected) { reject(new Error(t('Nicht verbunden.'))); return; }
+    const finish = result => { clearTimeout(timer); waiting = null; resolve(result); };
+    const timer = setTimeout(() => finish(null), ANSWER_MS);
+    waiting = { command: frame[2], side: frame[3], resolve: finish };
+    if (frame[2] !== COMMAND.STATUS) log(t('gesendet {0}', hex(frame)));
+    Promise.resolve(link.send(frame)).catch(error => { log(t('Senden: {0}', error.message)); finish(null); });
+  }));
+  queue = answer.catch(() => {});
+  return answer;
+}
+
+// ---------- Gerätecode ----------
+
+const chargerCode = () => { const code = load('code.v1', '0000'); return validCode(code) ? code : '0000'; };
+
+/** Prüft den Gerätecode einmal je Verbindung und fragt nach, wenn das Ladegerät einen anderen verlangt. */
+async function checkCode() {
+  let text = t('Dein Ladegerät zeigt gerade ein Passwort mit vier Ziffern an. Tippe es hier ein, die App merkt es sich.');
+  for (;;) {
+    // Der erste Befehl nach dem Verbinden geht am Ladegerät oft verloren, deshalb mehrere Versuche.
+    let answer = null;
+    for (let i = 0; i < 4 && !answer; i++) answer = await request(programFrame('A', chargerCode()));
+    if (!answer) { log(t('Gerätecode: keine Antwort')); return; }
+    if (codeAccepted(answer)) { log(t('Gerätecode angenommen')); return; }
+    log(t('Gerätecode abgelehnt'));
+    const code = await askCode(text);
+    if (code === null || !connected) return;
+    if (validCode(code)) save('code.v1', code);
+    text = t('Das hat nicht gepasst. Bitte gib die vier Ziffern vom Display des Ladegeräts ein.');
+  }
+}
+
+async function readStatus(side) {
+  const answer = await request(statusFrame(side));
+  status[side] = answer ? parseStatus(answer) : null;
+  remember(side, status[side]);
+  const job = jobs[side];
+  // Kurz nach dem Start meldet das Ladegerät noch „bereit“. Erst danach gilt der Vorgang als beendet.
+  if (job && status[side]?.state === STATE.IDLE && Date.now() - job.at > 15000) { delete jobs[side]; save('jobs.v1', jobs); }
+  render();
+  return status[side];
+}
+
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    checkCode().catch(error => log(t('Gerätecode: {0}', error.message)));
+    while (connected) {
+      try {
+        await readStatus('A');
+        await readStatus('B');
+        $('silent').hidden = !connected || Boolean(status.A || status.B);
+      } catch (error) {
+        // Weiter abfragen, sonst bliebe eine veraltete Anzeige stehen.
+        log(t('Abfrage: {0}', error.message));
+      }
+      await wait(POLL_MS);
+    }
+  } finally {
+    polling = false;
+  }
+}
+
+// ---------- Starten und Stoppen ----------
+
+// Solange ein Stopp noch nachprüft, darf auf der Seite nichts Neues starten: Er würde es sonst mit stoppen.
+const stopping = new Set();
+
+async function stopSide(side) {
+  stopping.add(side);
+  try {
+    return await sendStop(side);
+  } finally {
+    stopping.delete(side);
+    render();
+  }
+}
+
+async function sendStop(side) {
+  // Es zählt der gelesene Zustand, nicht die Bestätigung.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await request(stopFrame(side));
+    for (let check = 0; check < 5; check++) {
+      await wait(400);
+      const now = await readStatus(side);
+      if (now && now.state !== STATE.WORKING) {
+        delete jobs[side];
+        save('jobs.v1', jobs);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Startet und liest danach zurück, was das Ladegerät wirklich eingestellt hat. Passt es nicht, wird gestoppt. */
+async function startSide(side, battery, mode) {
+  if (stopping.has(side)) return t('Der Stopp auf dieser Seite läuft noch. Bitte gleich noch einmal versuchen.');
+  const blockers = startBlockers(battery, await readStatus(side), mode);
+  if (blockers.length) return blockers.join(' ');
+  jobs[side] = { name: battery.name, mode, at: Date.now() };
+  save('jobs.v1', jobs);
+  let problem = '';
+  try {
+    const accepted = await request(startFrame(side, battery, mode));
+    await wait(500);
+    const settings = await request(programFrame(side, chargerCode()));
+    if (settings && programMatches(settings, battery, mode)) {
+      for (let i = 0; i < 8; i++) {
+        const now = await readStatus(side);
+        if (now?.state === STATE.WORKING || now?.state === STATE.DONE) return '';
+        if (now?.state === STATE.ERROR) { problem = t('Das Ladegerät meldet: {0}.', now.error); break; }
+        await wait(700);
+      }
+      problem ||= t('Das Ladegerät hat nicht gestartet.');
+    } else {
+      log(t('Rückmeldung: {0}', settings ? hex(settings) : t('fehlt')));
+      if (!accepted) log(t('Start nicht bestätigt'));
+      problem = settings ? t('Das Ladegerät hat andere Werte übernommen als gewollt.') : t('Das Ladegerät hat die Werte nicht bestätigt.');
+    }
+    const stopped = await stopSide(side);
+    delete jobs[side];
+    save('jobs.v1', jobs);
+    return `${problem} ${stopped ? t('Der Vorgang ist gestoppt.') : t('Bitte sofort am Ladegerät stoppen!')}`;
+  } catch (error) {
+    return `${error.message} ${t('Bitte am Ladegerät nachsehen, ob etwas läuft.')}`;
+  }
+}
+
+function ask(text, yes) {
+  $('askText').textContent = text;
+  $('askYes').textContent = yes;
+  $('askYes').hidden = !yes;
+  $('askNo').textContent = yes ? t('Abbrechen') : 'OK';
+  $('ask').returnValue = '';
+  $('ask').showModal();
+  return new Promise(resolve => { $('ask').onclose = () => resolve($('ask').returnValue === 'yes'); });
+}
+
+/** Gibt die Eingabe zurück oder null, wenn abgebrochen wurde. */
+async function askCode(text) {
+  $('askInput').value = '';
+  $('askInput').hidden = false;
+  const ok = await ask(text, t('Speichern'));
+  $('askInput').hidden = true;
+  return ok ? $('askInput').value.trim() : null;
+}
+$('askInput').onkeydown = event => { if (event.key === 'Enter') $('ask').close('yes'); };
+$('askYes').onclick = () => $('ask').close('yes');
+$('askNo').onclick = () => $('ask').close('');
+
+function summary(battery, mode) {
+  const chemistry = CHEMISTRIES[battery.type];
+  const pack = `${battery.type} ${battery.cells}S`;
+  const charge = decimal(battery.chargeA, 1);
+  const discharge = decimal(battery.dischargeA, 1);
+  if (mode === 'discharge') return t('{0}, entlädt mit {1} A bis {2} je Zelle', pack, discharge, volts(chemistry.cutoff));
+  if (mode === 'storage') return t('{0}, lädt mit {1} A oder entlädt mit {2} A, Ziel {3} je Zelle', pack, charge, discharge, volts(chemistry.storage));
+  return t('{0}, {1} A, Ziel {2} je Zelle', pack, charge, volts(chemistry.charge));
+}
+
+async function startPicked() {
+  const battery = current;
+  const { side, mode } = picked;
+  const cells = status[side]?.cells || [];
+  const spread = cells.length ? Math.max(...cells) - Math.min(...cells) : 0;
+  const tooStrong = currentWarning(battery, mode);
+  const parts = [t(MODES[mode].question, battery.name, side), summary(battery, mode)];
+  if (mode === 'discharge') parts.push(t('Danach ist der Akku leer. Bitte bald wieder laden oder auf Lagerspannung bringen.'));
+  if (tooStrong) parts.push(t('Achtung: {0}', tooStrong));
+  if (spread > 200) parts.push(t('Achtung: Die Zellen liegen {0} mV auseinander.', spread));
+  parts.push(t('Bitte bleib in der Nähe.'));
+  const ok = await ask(parts.join('\n\n'), t('Jetzt starten'));
+  if (!ok) return;
+  busy = true;
+  render();
+  const problem = await startSide(side, battery, mode);
+  busy = false;
+  if (problem) { render(); await ask(problem, ''); } else show('home');
+}
+
+// ---------- Anzeige ----------
+
+const VIEWS = ['home', 'live', 'use', 'form', 'options', 'qr', 'camera'];
+let view = 'home';
+function show(name) {
+  if (view === 'camera' && name !== 'camera') stopCamera();
+  view = name;
+  for (const id of VIEWS) $(id).hidden = id !== name;
+  scrollTo(0, 0);
+  render();
+}
+
+/** Zurück-Taste. Gibt false zurück, wenn die App geschlossen werden darf. */
+function appBack() {
+  if ($('ask').open) { $('ask').close(''); return true; }
+  if (view === 'home') return false;
+  show(current && (view === 'qr' || view === 'form') ? 'use' : 'home');
+  return true;
+}
+
+function facts(b) { return `${b.type} ${b.cells}S, ${b.capacity} mAh, ${decimal(b.chargeA, 1)} A`; }
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+async function stopPressed(side, button) {
+  button.disabled = true;
+  let stopped = false;
+  try { stopped = await stopSide(side); } catch (error) { log(error.message); }
+  button.disabled = false;
+  if (!stopped) await ask(t('Stopp nicht bestätigt. Bitte am Ladegerät stoppen!'), '');
+}
+
+const sideCards = {};
+for (const side of ['A', 'B']) {
+  const card = element('div', '', 'side ' + side.toLowerCase());
+  const parts = { state: element('strong', ''), volts: element('b', ''), info: element('p', ''), live: element('button', ''), stop: element('button', '') };
+  parts.live.onclick = () => { liveSide = side; show('live'); };
+  parts.stop.onclick = () => stopPressed(side, parts.stop);
+  card.append(parts.state, parts.volts, parts.info, parts.live, parts.stop);
+  $('sides').append(card);
+  sideCards[side] = parts;
+}
+
+function renderSide(side) {
+  const parts = sideCards[side];
+  const s = status[side];
+  const job = jobs[side];
+  const working = s?.state === STATE.WORKING;
+  parts.live.textContent = t('Live-Daten');
+  parts.stop.textContent = t('Stopp');
+  parts.stop.hidden = !working;
+  parts.live.hidden = !s || (!working && !s.cells.length);
+  if (!s) {
+    parts.state.textContent = t('Seite {0}', side);
+    parts.volts.textContent = '–';
+    parts.info.textContent = t('keine Daten');
+    return;
+  }
+  const doing = working && job ? t(MODES[job.mode].doing) : stateName(s.state);
+  parts.state.textContent = t('Seite {0}: {1}', side, doing);
+  parts.volts.textContent = s.cells.length || working ? decimal(s.volts, 2) + ' V' : t('leer');
+  const lines = [];
+  if (job && (working || s.state === STATE.DONE)) lines.push(job.name);
+  if (s.cells.length) lines.push(!shown('cells') ? `${s.cells.length}S` : t('{0}S, {1} bis {2}', s.cells.length, volts(Math.min(...s.cells)), volts(Math.max(...s.cells))));
+  if (working) lines.push(`${decimal(s.amps, 1)} A${shown('power') ? `, ${decimal(s.volts * s.amps, 0)} W` : ''}, ${s.capacity} mAh, ${duration(s.seconds)}`);
+  if (s.error) lines.push(s.error);
+  parts.info.textContent = lines.join(' · ') || t('kein Akku');
+}
+
+function renderBatteries() {
+  $('batteries').replaceChildren(...batteries.map(battery => {
+    const button = element('button', battery.name);
+    button.append(element('span', facts(battery)));
+    button.onclick = () => openBattery(battery);
+    return button;
+  }));
+  if (!batteries.length) $('batteries').append(element('p', t('Noch kein Akku angelegt.')));
+  $('print').disabled = !batteries.length;
+}
+
+function choice(container, options, key) {
+  container.replaceChildren(...options.map(([value, title, note]) => {
+    const button = element('button', title);
+    button.dataset.value = value;
+    button.append(element('span', note));
+    button.onclick = () => { picked[key] = value; render(); };
+    return button;
+  }));
+}
+
+function buildChoices() {
+  choice($('sideChoice'), ['A', 'B'].map(side => [side, t('Seite {0}', side), '']), 'side');
+  const notes = { balance: t('empfohlen'), charge: t('ohne Balance'), storage: t('auf Lagerspannung'), discharge: t('bis leer') };
+  choice($('modeChoice'), Object.entries(MODES).map(([key, mode]) => [key, t(mode.name), notes[key]]), 'mode');
+}
+
+function renderUse() {
+  if (!current) return;
+  $('useName').textContent = current.name;
+  $('useFacts').textContent = facts(current);
+  for (const button of $('sideChoice').children) {
+    const s = status[button.dataset.value];
+    button.setAttribute('aria-pressed', button.dataset.value === picked.side);
+    button.lastChild.textContent = !s ? t('keine Daten') : s.state === STATE.WORKING ? t('läuft') : s.cells.length ? `${s.cells.length}S, ${decimal(s.volts, 2)} V` : t('leer');
+  }
+  for (const button of $('modeChoice').children) {
+    button.hidden = !shown(button.dataset.value);
+    button.setAttribute('aria-pressed', button.dataset.value === picked.mode);
+  }
+  $('measure').hidden = $('measured').hidden = !shown('measure');
+  let hint = '';
+  let blocked = true;
+  if (busy) hint = t('Startet und prüft …');
+  else if (!connected) hint = t('Zuerst auf der Startseite mit dem Ladegerät verbinden.');
+  else if (!picked.side) hint = t('Seite wählen.');
+  else if (stopping.has(picked.side)) hint = t('Stopp wird noch geprüft …');
+  else {
+    const blockers = startBlockers(current, status[picked.side], picked.mode);
+    blocked = blockers.length > 0 || !picked.mode;
+    hint = blockers.join(' ') || (picked.mode ? summary(current, picked.mode) : t('Laden oder Lagern wählen.'));
+  }
+  $('useHint').textContent = hint;
+  $('start').disabled = blocked;
+  $('start').textContent = !picked.mode || !picked.side ? t('Starten') : t('{0} auf Seite {1}', t(MODES[picked.mode].name), picked.side);
+  $('measure').disabled = busy || status[picked.side]?.cells.length !== current.cells;
+}
+
+function render() {
+  $('connect').textContent = connected ? t('Trennen') : t('Verbinden');
+  renderSide('A');
+  renderSide('B');
+  $('print').hidden = !shown('labels');
+  $('protocol').hidden = !shown('protocol');
+  if (view === 'use') renderUse();
+  if (view === 'live') renderLive();
+}
+
+function openBattery(battery) {
+  current = battery;
+  renderMeasurements();
+  // Ist nur an einer Seite ein passender Akku, wird sie vorgeschlagen.
+  const fitting = ['A', 'B'].filter(side => !startBlockers(battery, status[side]).length);
+  const modes = Object.keys(MODES).filter(shown);
+  picked = { side: fitting.length === 1 ? fitting[0] : '', mode: modes.length === 1 ? modes[0] : '' };
+  show('use');
+}
+
+// ---------- Live-Daten ----------
+
+let liveSide = 'A';
+const SAMPLE_S = 10;
+const traces = { A: [], B: [], ...load('verlauf.v1', {}) }; // Je Seite [Sekunden, Volt, Ampere, mAh] des letzten Vorgangs.
+for (const side of ['A', 'B']) traces[side] = traces[side].filter(point => point.length === 4);
+
+function duration(seconds) {
+  const two = value => String(value).padStart(2, '0');
+  return `${Math.floor(seconds / 3600)}:${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
+}
+
+/** Merkt sich alle 10 Sekunden einen Punkt. Läuft die Zeit rückwärts, hat ein neuer Vorgang begonnen. */
+function remember(side, s) {
+  if (s?.state !== STATE.WORKING) return;
+  const last = traces[side].at(-1);
+  if (last && s.seconds < last[0]) traces[side] = [];
+  else if (last && s.seconds - last[0] < SAMPLE_S) return;
+  traces[side].push([s.seconds, s.volts, s.amps, s.capacity]);
+  // Bei sehr langen Vorgängen jeden zweiten alten Punkt weglassen.
+  if (traces[side].length > 1500) traces[side] = traces[side].filter((_, i) => i % 2 === 0);
+  save('verlauf.v1', traces);
+}
+
+const energy = (side, s) => wattHours([...traces[side].filter(point => point[0] < s.seconds), [s.seconds, s.volts, s.amps, s.capacity]]);
+
+function renderLive() {
+  const s = status[liveSide];
+  const job = jobs[liveSide];
+  const working = s?.state === STATE.WORKING;
+  $('liveTitle').textContent = t('Seite {0}', liveSide);
+  $('liveStop').hidden = !working;
+  $('liveCells').hidden = !shown('cells') || !s?.cells.length;
+  $('liveChart').hidden = !shown('chart') || traces[liveSide].length < 2;
+  if (!s) {
+    $('liveState').textContent = connected ? t('Warte auf Daten …') : 'Nicht verbunden';
+    $('liveValues').replaceChildren();
+    return;
+  }
+  const doing = working && job ? `${job.name}: ${t(MODES[job.mode].doing)}` : stateName(s.state);
+  $('liveState').textContent = s.error || doing;
+  const values = [[t('Spannung'), decimal(s.volts, 2) + ' V']];
+  if (working || s.state === STATE.DONE) {
+    values.push([t('Strom'), decimal(s.amps, 2) + ' A']);
+    if (shown('power')) values.push([t('Leistung'), decimal(s.volts * s.amps, 1) + ' W']);
+    values.push([t('Menge'), s.capacity + ' mAh'], [t('Energie'), decimal(energy(liveSide, s), 1) + ' Wh'], [t('Laufzeit'), duration(s.seconds)]);
+  }
+  if (shown('temperature')) {
+    if (s.batteryTemp !== null) values.push([t('Akku'), s.batteryTemp + ' °C']);
+    if (s.chargerTemp !== null) values.push([t('Ladegerät'), s.chargerTemp + ' °C']);
+  }
+  $('liveValues').replaceChildren(...values.map(([name, value]) => {
+    const pair = document.createElement('div');
+    pair.append(element('dt', name), element('dd', value));
+    return pair;
+  }));
+  $('cellRows').replaceChildren(...s.cells.map((mv, i) => {
+    const line = element('div', '', 'cell');
+    const track = element('div', '', 'track');
+    const bar = document.createElement('i');
+    // Balken von 3,0 bis 4,35 V, weil sich darunter nichts Nützliches abspielt.
+    bar.style.width = Math.max(2, Math.min(100, (mv - 3000) / 13.5)) + '%';
+    bar.style.background = `var(--line-${liveSide})`;
+    track.append(bar);
+    line.append(element('span', t('Zelle {0}', i + 1)), track, element('span', decimal(mv / 1000, 3) + ' V'));
+    return line;
+  }));
+  if (s.cells.length) $('spread').textContent = t('Unterschied: {0} mV (Balken: 3,0 bis 4,35 V)', Math.max(...s.cells) - Math.min(...s.cells));
+  if (!$('liveChart').hidden) renderCharts();
+}
+
+let picking = null; // Zeitpunkt, den der Finger im Verlauf gerade zeigt.
+function renderCharts() {
+  const points = traces[liveSide];
+  $('charts').replaceChildren(chart(points, 1, t('Spannung'), 'V'), chart(points, 2, t('Strom'), 'A'));
+}
+
+function svg(tag, attributes, text) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  if (text) node.textContent = text;
+  return node;
+}
+
+function chart(points, column, title, unit) {
+  const width = $('live').clientWidth - 32;
+  const box = { left: 44, right: width - 8, top: 8, bottom: 128 };
+  const values = points.map(point => point[column]);
+  const margin = Math.max(0.05, (Math.max(...values) - Math.min(...values)) * 0.1);
+  const low = Math.max(0, Math.min(...values) - margin);
+  const high = Math.max(...values) + margin;
+  const from = points[0][0];
+  const to = points.at(-1)[0];
+  const x = seconds => box.left + (seconds - from) / (to - from || 1) * (box.right - box.left);
+  const y = value => box.bottom - (value - low) / (high - low) * (box.bottom - box.top);
+  const picked = picking === null ? points.at(-1)
+    : points.reduce((best, point) => Math.abs(point[0] - picking) < Math.abs(best[0] - picking) ? point : best);
+
+  const picture = svg('svg', { viewBox: `0 0 ${width} 150`, role: 'img', 'aria-label': t('{0} im Verlauf', title) });
+  for (const value of [low, (low + high) / 2, high]) {
+    picture.append(svg('line', { x1: box.left, x2: box.right, y1: y(value), y2: y(value), stroke: 'var(--line)', 'stroke-width': 1 }));
+    picture.append(svg('text', { x: box.left - 6, y: y(value) + 4, 'text-anchor': 'end' }, decimal(value, 2)));
+  }
+  picture.append(svg('text', { x: box.left, y: 146 }, duration(from)), svg('text', { x: box.right, y: 146, 'text-anchor': 'end' }, duration(to)));
+  picture.append(svg('polyline', {
+    points: points.map(point => `${x(point[0]).toFixed(1)},${y(point[column]).toFixed(1)}`).join(' '),
+    fill: 'none', stroke: `var(--line-${liveSide})`, 'stroke-width': 2, 'stroke-linejoin': 'round',
+  }));
+  if (picking !== null) picture.append(svg('line', { x1: x(picked[0]), x2: x(picked[0]), y1: box.top, y2: box.bottom, stroke: 'var(--soft)', 'stroke-width': 1 }));
+  picture.append(svg('circle', { cx: x(picked[0]), cy: y(picked[column]), r: 4, fill: `var(--line-${liveSide})`, stroke: 'var(--ground)', 'stroke-width': 2 }));
+
+  const figure = document.createElement('figure');
+  const caption = document.createElement('figcaption');
+  caption.append(element('b', title), element('span', t('{0} {1} bei {2}', decimal(picked[column], 2), unit, duration(picked[0]))));
+  figure.append(caption, picture);
+  return figure;
+}
+
+function pickTime(event) {
+  const picture = event.target.closest('svg');
+  if (!picture) return;
+  const area = picture.getBoundingClientRect();
+  const points = traces[liveSide];
+  const share = Math.min(1, Math.max(0, (event.clientX - area.left - 44) / (area.width - 52)));
+  picking = points[0][0] + share * (points.at(-1)[0] - points[0][0]);
+  renderCharts();
+}
+$('charts').onpointerdown = pickTime;
+$('charts').onpointermove = pickTime;
+$('charts').onpointerleave = () => { picking = null; if (view === 'live') render(); };
+$('liveStop').onclick = () => stopPressed(liveSide, $('liveStop'));
+
+// ---------- Akku Messung ----------
+
+const measurements = load('messungen.v1', {}); // Je Akku die letzten 20 Messungen, neueste zuerst.
+
+async function measure() {
+  const battery = current;
+  const side = picked.side;
+  $('measure').disabled = true;
+  try {
+    const answer = await request(measureFrame(side));
+    const cells = answer ? parseMeasurement(answer) : [];
+    if (cells.length !== battery.cells) {
+      await ask(answer ? t('Die Messung passt nicht zur Zellenzahl. Bitte den Balancer-Stecker prüfen.') : t('Das Ladegerät hat keine Messung geliefert.'), '');
+      return;
+    }
+    measurements[battery.id] = [{ at: Date.now(), cells }, ...(measurements[battery.id] || [])].slice(0, 20);
+    save('messungen.v1', measurements);
+    renderMeasurements();
+    if (cells.every(cell => cell.mohm === null)) await ask(t('Das Ladegerät liefert gerade keinen Innenwiderstand. Starte kurz einen Vorgang und miss dabei noch einmal.'), '');
+  } catch (error) {
+    await ask(error.message, '');
+  } finally {
+    render();
+  }
+}
+
+const ohms = value => value === null ? t('kein Wert') : decimal(value, 1) + ' mΩ';
+
+function row(tag, values) {
+  const line = document.createElement('tr');
+  line.append(...values.map(value => element(tag, value)));
+  return line;
+}
+
+function renderMeasurements() {
+  const list = measurements[current.id] || [];
+  $('measured').replaceChildren();
+  if (!list.length) return;
+  const date = at => new Date(at).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: '2-digit' });
+  const latest = document.createElement('table');
+  latest.append(row('th', [t('Messung {0}', date(list[0].at)), t('Spannung'), t('Innenwiderstand')]));
+  list[0].cells.forEach((cell, i) => latest.append(row('td', [t('Zelle {0}', i + 1), decimal(cell.mv / 1000, 3) + ' V', ohms(cell.mohm)])));
+  $('measured').append(latest);
+  const older = list.slice(1, 6).filter(m => m.cells.some(cell => cell.mohm !== null));
+  if (!older.length) return;
+  const history = document.createElement('table');
+  history.append(row('th', [t('Früher'), t('Innenwiderstand je Zelle')]));
+  for (const m of older) history.append(row('td', [date(m.at), m.cells.map(cell => ohms(cell.mohm)).join(', ')]));
+  $('measured').append(history);
+}
+
+// ---------- Akku anlegen und ändern ----------
+
+const typed = value => language() === 'de' ? String(value).replace('.', ',') : String(value);
+const number = id => Number($(id).value.trim().replace(',', '.') || NaN);
+
+function openForm(battery) {
+  editing = battery;
+  const b = battery || { name: '', type: 'LiPo', cells: 3, capacity: '', chargeA: '', dischargeA: 1 };
+  $('formTitle').textContent = battery ? t('Akku bearbeiten') : t('Akku anlegen');
+  $('fName').value = b.name;
+  $('fType').value = b.type;
+  $('fCells').value = b.cells;
+  $('fCapacity').value = b.capacity;
+  $('fCharge').value = typed(b.chargeA);
+  $('fDischarge').value = typed(b.dischargeA);
+  $('formError').textContent = '';
+  $('remove').hidden = !battery;
+  chargeTyped = Boolean(battery);
+  showRate();
+  show('form');
+}
+
+let chargeTyped = false;
+function showRate() {
+  const rate = number('fCharge') / (number('fCapacity') / 1000);
+  const tooHigh = rate > CHEMISTRIES[$('fType').value].maxC * 1.05;
+  $('rate').textContent = Number.isFinite(rate) ? t(tooHigh ? 'Das sind {0} C. Das ist mehr, als die Anleitung für diesen Akkutyp nennt.' : 'Das sind {0} C.', decimal(rate, 1)) : t('1 C ist der übliche Wert.');
+}
+$('fCapacity').oninput = () => {
+  const amps = number('fCapacity') / 1000;
+  if (!chargeTyped && amps) $('fCharge').value = decimal(Math.min(20, Math.max(0.1, Math.floor(amps * 10 + 1e-6) / 10)), 1);
+  showRate();
+};
+$('fType').onchange = showRate;
+$('fCharge').oninput = () => { chargeTyped = true; showRate(); };
+
+$('batteryForm').onsubmit = event => {
+  event.preventDefault();
+  const battery = {
+    id: editing?.id || [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(36).padStart(2, '0')).join(''),
+    name: $('fName').value.trim(), type: $('fType').value, cells: Number($('fCells').value),
+    capacity: number('fCapacity'), chargeA: number('fCharge'), dischargeA: number('fDischarge'),
+  };
+  const problems = batteryProblems(battery);
+  $('formError').textContent = problems.join(' ');
+  if (problems.length) return;
+  storeBattery(battery);
+  openBattery(battery);
+};
+
+function storeBattery(battery) {
+  const index = batteries.findIndex(b => b.id === battery.id);
+  if (index < 0) batteries.push(battery);
+  else batteries[index] = battery;
+  save('akkus.v1', batteries);
+  renderBatteries();
+}
+
+$('remove').onclick = async () => {
+  if (!await ask(t('{0} löschen?', editing.name), t('Löschen'))) return;
+  batteries = batteries.filter(b => b.id !== editing.id);
+  save('akkus.v1', batteries);
+  current = null;
+  renderBatteries();
+  show('home');
+};
+
+// ---------- QR-Codes ----------
+
+function qrSvg(battery) {
+  const code = qrcode(0, 'M');
+  code.addData(toQrText(battery));
+  code.make();
+  return code.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+}
+
+function openQr() {
+  $('qrName').textContent = current.name;
+  $('qrImage').innerHTML = qrSvg(current);
+  show('qr');
+}
+
+function printLabels() {
+  $('labels').replaceChildren(...batteries.map(battery => {
+    const label = element('div', '', 'label');
+    label.innerHTML = qrSvg(battery);
+    label.append(element('div', battery.name), element('div', `${battery.type} ${battery.cells}S ${battery.capacity} mAh`));
+    return label;
+  }));
+  if (window.Ladegeraet) window.Ladegeraet.print();
+  else window.print();
+}
+
+let stream = null;
+async function openCamera() {
+  show('camera');
+  $('cameraHint').textContent = t('Halte den Code vor die Kamera.');
+  try {
+    const opened = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    if (view !== 'camera') { opened.getTracks().forEach(track => track.stop()); return; }
+    stream = opened;
+    $('video').srcObject = stream;
+    await $('video').play();
+    lookForCode();
+  } catch (error) {
+    log(t('Kamera: {0}', error.message));
+    $('cameraHint').textContent = t('Die Kamera ist nicht verfügbar. Bitte die Kamera-Erlaubnis prüfen.');
+  }
+}
+
+function stopCamera() {
+  stream?.getTracks().forEach(track => track.stop());
+  stream = null;
+  $('video').srcObject = null;
+}
+
+const canvas = document.createElement('canvas');
+function lookForCode() {
+  if (!stream) return;
+  const video = $('video');
+  if (video.videoWidth) {
+    const scale = Math.min(1, 640 / video.videoWidth);
+    canvas.width = video.videoWidth * scale;
+    canvas.height = video.videoHeight * scale;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const found = jsQR(image.data, image.width, image.height, { inversionAttempts: 'dontInvert' });
+    if (found && onCode(found.data)) return;
+  }
+  setTimeout(lookForCode, 150);
+}
+
+function onCode(text) {
+  const scanned = fromQrText(text);
+  if (!scanned) { $('cameraHint').textContent = t('Das ist kein Code aus dieser App.'); return false; }
+  const known = batteries.find(b => b.id === scanned.id);
+  if (!known) storeBattery(scanned);
+  openBattery(known || scanned);
+  return true;
+}
+
+// ---------- Updates ----------
+
+let update = null; // { name, notes } einer neueren Version
+let updateMessage = null; // Letzte Meldung als Text und Wert, damit sie die Sprache wechseln kann.
+
+/** Meldungen des Updaters aus der Android-App. info ist bei available die ganze version.json, bei error der Wert für {0}. */
+function onUpdate(type, value, info) {
+  const messages = {
+    none: ['Version {0} ist aktuell.', value],
+    available: ['Version {0} ist da.', value],
+    progress: ['Version {0} wird geladen …', value],
+    confirm: ['Bitte in der Android-Abfrage bestätigen.'],
+    error: [value, info],
+  };
+  updateMessage = messages[type];
+  if (type === 'available') update = { name: value, info: JSON.parse(info) };
+  if (type === 'none') update = null;
+  $('update').disabled = type === 'progress';
+  renderUpdate();
+  // Beim Suchen im Hintergrund stört eine fehlende Verbindung nicht. Nach dem Antippen muss die Meldung zu sehen sein.
+  if (type === 'error' && update) ask(updateText(), '');
+}
+
+function updateText() {
+  const [text, value = ''] = updateMessage || [''];
+  return t(text, t(value));
+}
+
+function renderUpdate() {
+  $('updateText').textContent = updateText();
+  $('update').hidden = !update;
+  if (update) $('update').textContent = $('update').disabled ? t('Version {0} wird geladen …', update.name) : t('Update auf {0} installieren', update.name);
+}
+
+async function installUpdate() {
+  if (Object.values(status).some(s => s?.state === STATE.WORKING)) {
+    await ask(t('Am Ladegerät läuft gerade etwas. Installiere das Update danach, denn die App wird dabei beendet.'), '');
+    return;
+  }
+  const notes = (language() === 'de' && update.info.notesDe) || update.info.notes;
+  const parts = [t('Version {0} laden und installieren?', update.name)];
+  if (notes) parts.push(t('Neu: {0}', notes));
+  parts.push(t('Deine Akkus bleiben gespeichert.'));
+  if (await ask(parts.join('\n\n'), t('Installieren'))) window.Ladegeraet.installUpdate();
+}
+
+// ---------- Bedienung ----------
+
+$('connect').onclick = () => {
+  if (connected) { link.close(); disconnected(); setLinkText('Nicht verbunden'); } else connect();
+};
+$('update').onclick = installUpdate;
+$('checkUpdate').onclick = () => { updateMessage = ['Suche …']; renderUpdate(); window.Ladegeraet.checkUpdate(); };
+$('scan').onclick = openCamera;
+$('openOptions').onclick = openOptions;
+$('add').onclick = () => { current = null; openForm(null); };
+$('print').onclick = printLabels;
+$('start').onclick = startPicked;
+$('measure').onclick = measure;
+$('showQr').onclick = openQr;
+$('edit').onclick = () => openForm(current);
+$('code').onclick = async () => {
+  if (!connected) { await ask(t('Bitte zuerst mit dem Ladegerät verbinden.'), ''); return; }
+  const code = await askCode(t('Vierstelliger Code, den dein Ladegerät als Passwort anzeigt:'));
+  if (code === null) return;
+  if (!validCode(code)) { await ask(t('Der Code hat genau vier Ziffern.'), ''); return; }
+  save('code.v1', code);
+  checkCode().catch(error => log(t('Gerätecode: {0}', error.message)));
+};
+$('copyLog').onclick = () => navigator.clipboard.writeText($('log').textContent).catch(error => log(error.message));
+for (const button of document.querySelectorAll('.back')) button.onclick = appBack;
+
+// ---------- Sprache ----------
+
+const fixedTexts = findFixedTexts(document.body); // Texte aus index.html in der Ausgangssprache.
+
+function applyLanguage() {
+  setLanguage(options.language);
+  document.documentElement.lang = language();
+  for (const { text, write } of fixedTexts) write(t(text));
+  $('linkText').textContent = t(...linkMessage);
+  buildChoices();
+  renderBatteries();
+  renderUpdate();
+  render();
+}
+
+const TEST_VERSION = 'Das ist eine Testversion. Was schon am echten Ladegerät geprüft ist, steht in den Optionen.';
+const WARNING = 'Benutzung auf eigene Gefahr. Lass Akkus beim Laden nie unbeaufsichtigt und prüfe vor jedem Start Akkutyp, Zellenzahl und Strom am Display des Ladegeräts. Ladewurm ist keine App von SkyRC.';
+
+async function begin() {
+  applyLanguage();
+  if (!load('hinweis.v1', false)) {
+    await ask(`${t(TEST_VERSION)}\n\n${t(WARNING)}`, '');
+    save('hinweis.v1', true);
+  }
+  if (window.Ladegeraet?.checkUpdate) {
+    $('updates').hidden = false;
+    if (options.autoUpdate) window.Ladegeraet.checkUpdate();
+  }
+  if (window.Ladegeraet && load('charger.v1', '')) connect();
+}
+begin();
