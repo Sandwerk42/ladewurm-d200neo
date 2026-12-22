@@ -266,20 +266,38 @@ async function readStatus(side) {
   return status[side];
 }
 
-// Je Seite { total, cells, next } in mOhm. next ist der Zeitpunkt der nächsten Abfrage.
+// Je Seite { total, cells, next, seen } in mOhm. next ist der Zeitpunkt der nächsten Abfrage.
 const resistances = { A: null, B: null };
 
 /** Liest den Innenwiderstand, den das Ladegerät schon kennt. Die Abfrage startet nichts am Ladegerät. */
 async function readResistance(side) {
-  const count = status[side]?.cells.length;
+  const now = status[side];
+  const count = now?.cells.length;
+  const old = resistances[side];
   // Ohne Akku gelten die alten Werte nicht mehr, es könnte danach ein anderer angesteckt werden.
-  if (!count) { resistances[side] = null; return; }
-  if (busy || view !== 'home' || !shown('resistance') || Date.now() < (resistances[side]?.next || 0)) return;
+  if (now && !count) { resistances[side] = null; return; }
+  if (!now || busy || !shown('resistance')) return;
+  // Während eines Vorgangs antwortet das Ladegerät nicht. Dann bleiben die Werte von vorher stehen.
+  if (now.state === STATE.WORKING) {
+    if (now.mohm) resistances[side] = { cells: [], ...old, total: now.mohm, next: 0 };
+    return;
+  }
+  if (Date.now() < (old?.next || 0)) return;
   const answer = await request(measureFrame(side));
   const cells = answer ? parseMeasurement(answer).map(cell => cell.mohm) : [];
   const valid = cells.length === count;
-  // Ohne Antwort seltener fragen, damit die übrigen Live-Daten nicht stocken.
-  resistances[side] = { total: valid ? totalResistance(answer) : null, cells: valid ? cells : [], next: Date.now() + (answer ? 5000 : 60000) };
+  const total = valid && totalResistance(answer) || now.mohm;
+  // Spannungen ändern sich dauernd, deshalb nur bei geändertem Widerstand ins Protokoll schreiben.
+  const seen = `${!answer} ${total} ${cells}`;
+  if (seen !== old?.seen) log(t('Widerstand Seite {0}: {1}', side, `${answer ? hex(answer) : t('keine Antwort')} / ${now.mohm ?? 0}`));
+  resistances[side] = {
+    // Fehlt ein Wert, bleibt der letzte dieses Akkus stehen.
+    total: total ?? old?.total ?? null,
+    cells: valid && cells.some(Boolean) ? cells : old?.cells || [],
+    seen,
+    // Ohne Antwort seltener fragen, damit die übrigen Live-Daten nicht stocken.
+    next: Date.now() + (answer ? 5000 : 60000),
+  };
   render();
 }
 
@@ -293,7 +311,8 @@ async function poll() {
       try {
         await readStatus('A');
         await readStatus('B');
-        await readResistance(liveSide);
+        await readResistance('A');
+        await readResistance('B');
         $('silent').hidden = !connected || Boolean(status.A || status.B);
       } catch (error) {
         // Weiter abfragen, sonst bliebe eine veraltete Anzeige stehen.
@@ -617,7 +636,8 @@ function renderLive() {
     values.push([t('Laufzeit'), duration(s.seconds), ''], [t('Menge'), s.capacity, 'mAh'], [t('Energie'), decimal(energy(liveSide, s), 1), 'Wh']);
   }
   const measured = shown('resistance') && s.cells.length ? resistances[liveSide] : null;
-  if (measured) values.push([t('Widerstand'), measured.total === null ? t('kein Wert') : decimal(measured.total, 1), measured.total === null ? '' : 'mΩ']);
+  // Ohne Messung vor dem Start gibt es während des Vorgangs nichts zu zeigen.
+  if (measured && (measured.total !== null || !working)) values.push([t('Widerstand'), measured.total === null ? t('kein Wert') : decimal(measured.total, 1), measured.total === null ? '' : 'mΩ']);
   if (shown('temperature')) {
     if (s.batteryTemp !== null) values.push([t('Akku'), s.batteryTemp, '°C']);
     if (s.chargerTemp !== null) values.push([t('Ladegerät'), s.chargerTemp, '°C']);
@@ -712,6 +732,7 @@ const measurements = load('messungen.v1', {}); // Je Akku die letzten 20 Messung
 async function measure() {
   const battery = current;
   const side = picked.side;
+  if (status[side]?.state === STATE.WORKING) { await ask(t('Während eines Vorgangs liefert das Ladegerät keine Messung. Miss bitte davor oder danach.'), ''); return; }
   $('measure').disabled = true;
   try {
     const answer = await request(measureFrame(side));
@@ -723,7 +744,7 @@ async function measure() {
     measurements[battery.id] = [{ at: Date.now(), cells }, ...(measurements[battery.id] || [])].slice(0, 20);
     save('messungen.v1', measurements);
     renderMeasurements();
-    if (cells.every(cell => cell.mohm === null)) await ask(t('Das Ladegerät liefert gerade keinen Innenwiderstand. Starte kurz einen Vorgang und miss dabei noch einmal.'), '');
+    if (cells.every(cell => cell.mohm === null)) await ask(t('Das Ladegerät liefert gerade keinen Innenwiderstand. Lass den Akku angesteckt und miss nach einem Vorgang noch einmal.'), '');
   } catch (error) {
     await ask(error.message, '');
   } finally {

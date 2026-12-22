@@ -106,6 +106,7 @@ function parseStatus(f) {
     // Akku-Temperatur nur mit eingestecktem Fühler, sonst liefert das Ladegerät 0.
     batteryTemp: signedByte(f[13]) || null,
     chargerTemp: signedByte(f[14]) || null,
+    mohm: resistance(f, 15), // Ganzer Akku. Je Zelle gibt es den Wert nur über MEASURE.
     cells: slots.slice(0, count),
     cellsValid: slots.slice(0, count).every(mv => mv > 1000),
     capacity: 0,

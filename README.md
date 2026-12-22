@@ -16,7 +16,7 @@ This app is still being tested. Tested with: **SkyRC D200neo, model 100196, hard
 | Balance charge on side A, start and stop | yes |
 | Balance charge on side B, start | yes |
 | Charge without balancing | not yet |
-| Storage | not yet |
+| Storage on side B, start | yes |
 | Discharge | not yet |
 | Battery measurement | not yet |
 | Complete charge | not yet |
@@ -57,7 +57,7 @@ Die App wird noch getestet, und zwar mit: **SkyRC D200neo, Modell 100196, Hardwa
 | Balance-Laden auf Seite A, Start und Stopp | ja |
 | Balance-Laden auf Seite B, Start | ja |
 | Laden ohne Balance | noch nicht |
-| Lagern | noch nicht |
+| Lagern auf Seite B, Start | ja |
 | Entladen | noch nicht |
 | Akku messen | noch nicht |
 | Vollständiger Ladevorgang | noch nicht |

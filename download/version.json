@@ -1,7 +1,7 @@
 {
-  "versionCode": 15,
-  "versionName": "0.15",
-  "notes": "Internal resistance on the Charge page, total and per cell",
-  "notesDe": "Innenwiderstand auf der Seite Laden, gesamt und je Zelle",
-  "sha256": "28b7973998b21041f569a868ca73f0ce479fa5b940f769632152a1bf0e75a288"
+  "versionCode": 16,
+  "versionName": "0.16",
+  "notes": "Internal resistance is read before the start and stays visible while a process runs",
+  "notesDe": "Widerstand wird vor dem Start gelesen und bleibt während des Vorgangs sichtbar",
+  "sha256": "8de52afb5346841c002ebe3d34f52f761f4bc6ab15444f492b4ace4af145cd1d"
 }
