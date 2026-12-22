@@ -21,8 +21,24 @@ const CHEMISTRIES = {
   LiIon: { code: 1, charge: 4100, cutoff: 3200, storage: 3700, min: 2500, maxC: 1 },
   LiFe: { code: 2, charge: 3650, cutoff: 2900, storage: 3300, min: 2000, maxC: 4 },
   LiHV: { code: 3, charge: 4350, cutoff: 3400, storage: 3850, min: 3000, maxC: 1 },
+  // Ohne Balancer-Stecker: Das Ladegerät kennt nur die Gesamtspannung, resting ist der glaubwürdige Bereich je Zelle.
+  // Werte aus der Anleitung und den SkyRC-Gerätedaten zu Modell 100196. peak ist der Spannungsabfall, der „voll“ bedeutet.
+  // Im Startbefehl steht er dort, wo bei anderen Akkus die Ladespannung steht (Mitschnitt des SkyRC-Programms in pyskyrc).
+  NiMH: { code: 4, peak: 6, cutoff: 900, cutoffMax: 1000, resting: [900, 1550], maxC: 2, usualC: 1, nominal: 1.2, cells: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+  NiCd: { code: 5, peak: 6, cutoff: 900, cutoffMax: 1000, resting: [900, 1550], maxC: 2, usualC: 1, nominal: 1.2, cells: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+  // In der Anleitung „Pb Lead-Acid Battery“ mit 6, 12 oder 24 V.
+  Pb: { code: 6, charge: 2400, chargeMin: 2300, cutoff: 1900, cutoffMax: 2000, resting: [1750, 2350], maxC: 0.4, usualC: 0.2, nominal: 2, cells: [3, 6, 12] },
 };
-const LIMITS = { cells: [1, 6], capacity: [50, 50000], chargeA: [0.1, 20], storageA: [0.1, 20], dischargeA: [0.1, 2] };
+const LITHIUM_CELLS = [1, 2, 3, 4, 5, 6];
+const cellChoices = type => CHEMISTRIES[type].cells || LITHIUM_CELLS;
+/** true bei Akkus mit Balancer-Stecker. Nur dort kennt die App jede Zelle. */
+const hasBalancer = type => !CHEMISTRIES[type].resting;
+// Nummern der Funktionen im Befehl. Bei Lithium stehen sie in MODES.
+const OTHER_MODES = { NiMH: { charge: 0, discharge: 2 }, NiCd: { charge: 0, discharge: 2 }, Pb: { charge: 0, discharge: 1 } };
+const modeCode = (type, mode) => OTHER_MODES[type] ? OTHER_MODES[type][mode] : MODES[mode].code;
+const supports = (type, mode) => modeCode(type, mode) !== undefined;
+
+const LIMITS = { cells: [1, 15], capacity: [50, 50000], chargeA: [0.1, 20], storageA: [0.1, 20], dischargeA: [0.1, 2] };
 
 // Ruhespannung je Zelle in mV und ungefährer Ladestand in Prozent, nach sidhantgoel/SkyCharger.
 // Für LiHV gibt es dort keine Werte, deshalb zeigt die App dafür keinen Ladestand.
@@ -65,7 +81,10 @@ function batteryProblems(battery) {
   const inRange = (value, [min, max]) => typeof value === 'number' && value >= min && value <= max;
   if (!battery.name || !battery.name.trim()) problems.push(t('Bitte einen Namen eingeben.'));
   if (!Object.hasOwn(CHEMISTRIES, battery.type)) problems.push(t('Akkutyp fehlt.'));
-  if (!Number.isInteger(battery.cells) || !inRange(battery.cells, LIMITS.cells)) problems.push(t('Zellenzahl: 1 bis 6.'));
+  if (!Object.hasOwn(CHEMISTRIES, battery.type)) return problems;
+  if (!cellChoices(battery.type).includes(battery.cells)) {
+    problems.push(hasBalancer(battery.type) ? t('Zellenzahl: 1 bis 6.') : battery.type === 'Pb' ? t('Zellenzahl bei Pb: 3, 6 oder 12.') : t('Zellenzahl bei NiMH und NiCd: 4 bis 15.'));
+  }
   if (!inRange(battery.capacity, LIMITS.capacity)) problems.push(t('Kapazität: 50 bis 50000 mAh.'));
   if (!problems.length) {
     for (const field of ['chargeMv', 'cutoffMv']) {
@@ -83,8 +102,8 @@ const chargeCurrent = (battery, mode) => mode === 'storage' ? battery.storageA ?
 
 /** Erlaubte Werte. Die Zielspannung lässt sich nur zur schonenden Seite ändern: weniger voll oder weniger leer. */
 function limits(type, field) {
-  const { charge, cutoff, storage } = CHEMISTRIES[type];
-  return { ...LIMITS, chargeMv: [charge - 200, charge], cutoffMv: [cutoff, storage] }[field];
+  const { charge, chargeMin = charge - 200, cutoff, storage, cutoffMax = storage } = CHEMISTRIES[type];
+  return { ...LIMITS, chargeMv: [chargeMin, charge], cutoffMv: [cutoff, cutoffMax] }[field];
 }
 
 // Was sich vor dem Start nur für einen Vorgang ändern lässt. chargeMv und cutoffMv gibt es im gespeicherten Akku nicht.
@@ -92,6 +111,8 @@ const RUN_FIELDS = {
   balance: ['chargeA', 'chargeMv'], charge: ['chargeA', 'chargeMv'],
   storage: ['storageA', 'dischargeA'], discharge: ['dischargeA', 'cutoffMv'],
 };
+// Bei NiMH und NiCd gibt es keine Ladespannung zum Einstellen.
+const runFields = (type, mode) => (RUN_FIELDS[mode] || []).filter(field => field !== 'chargeMv' || CHEMISTRIES[type].charge);
 const RUN_LABELS = { chargeA: 'Ladestrom', storageA: 'Ladestrom', dischargeA: 'Entladestrom', chargeMv: 'Zielspannung je Zelle', cutoffMv: 'Endspannung je Zelle' };
 
 const isVoltage = field => field === 'chargeMv' || field === 'cutoffMv';
@@ -105,7 +126,7 @@ function forOneRun(battery, mode, inputs) {
   const run = { ...battery };
   const changes = [];
   const problems = [];
-  for (const field of RUN_FIELDS[mode] || []) {
+  for (const field of runFields(battery.type, mode)) {
     const text = (inputs[field] || '').trim().replace(',', '.');
     if (!text) continue;
     // Das Ladegerät kennt Schritte von 0,1 A, Spannungen gibt die App in 0,01 V an.
@@ -125,16 +146,17 @@ function forOneRun(battery, mode, inputs) {
 function program(battery, mode) {
   const chemistry = CHEMISTRIES[battery.type];
   const discharging = mode === 'discharge';
-  const onlyCharging = mode === 'charge';
+  // Bei NiMH, NiCd und Pb sendet auch das SkyRC-Programm beim Laden die Entladewerte mit.
+  const onlyCharging = mode === 'charge' && hasBalancer(battery.type);
   return {
     chemistry: chemistry.code,
     cells: battery.cells,
-    mode: MODES[mode].code,
+    mode: modeCode(battery.type, mode),
     // Werte, die eine Funktion nicht kennt, bleiben null.
     charge: discharging ? 0 : Math.round(chargeCurrent(battery, mode) * 10),
     discharge: onlyCharging ? 0 : Math.round(battery.dischargeA * 10),
     lower: onlyCharging ? 0 : mode === 'storage' ? chemistry.storage : battery.cutoffMv ?? chemistry.cutoff,
-    upper: discharging ? 0 : mode === 'storage' ? chemistry.storage : battery.chargeMv ?? chemistry.charge,
+    upper: discharging ? 0 : mode === 'storage' ? chemistry.storage : chemistry.peak ?? battery.chargeMv ?? chemistry.charge,
   };
 }
 
@@ -145,7 +167,8 @@ function startValues(side, battery, mode) {
   if (p.charge) values.push(`${t('Ladestrom')} ${decimal(p.charge / 10, 1)} A`);
   if (p.discharge) values.push(`${t('Entladestrom')} ${decimal(p.discharge / 10, 1)} A`);
   if (p.lower) values.push(`${t('untere Spannung')} ${volts(p.lower)}`);
-  if (p.upper) values.push(`${t('obere Spannung')} ${volts(p.upper)}`);
+  if (p.upper && CHEMISTRIES[battery.type].peak) values.push(`Delta-Peak ${p.upper} mV`);
+  else if (p.upper) values.push(`${t('obere Spannung')} ${volts(p.upper)}`);
   return values.join(', ');
 }
 
@@ -153,6 +176,7 @@ function startFrame(side, battery, mode) {
   if (!Object.hasOwn(SIDES, side) || !Object.hasOwn(MODES, mode)) throw new Error('Seite oder Modus fehlt.');
   const problems = batteryProblems(battery);
   if (problems.length) throw new Error(problems.join(' '));
+  if (!supports(battery.type, mode)) throw new Error('Diese Funktion gibt es für diesen Akkutyp nicht.');
   const p = program(battery, mode);
   return frame(COMMAND.START, [
     SIDES[side], p.chemistry, p.cells, p.mode, p.charge, p.discharge,
@@ -163,14 +187,18 @@ function startFrame(side, battery, mode) {
 const signedByte = b => (b > 127 ? b - 256 : b);
 
 // Leere Steckplätze liefern nur Rauschen bis etwa 0,1 V.
-const filled = mv => mv > 1000;
+// Über 5 V kann keine einzelne Zelle haben.
+const filled = mv => mv > 1000 && mv < 5000;
+// Am Hauptstecker hängt etwas, am Balancer-Stecker nichts. Bei NiMH, NiCd und Pb ist das richtig.
+const onlyMain = s => !s.cells.length && s.volts > 2.5;
 
 /** Was an den Steckern nicht stimmt, sonst leer. Am Hauptstecker allein meldet das Ladegerät nur die Gesamtspannung. */
 function wiringProblem(slots, { state, volts, cells }) {
   const working = state === STATE.WORKING;
   const first = slots.findIndex(filled);
   // Laden ohne Balancer-Stecker lässt sich am Ladegerät starten, das ist kein Fehler.
-  if (first < 0) return volts > 2.5 && !working ? t('Der Balancer-Stecker fehlt oder hat keinen Kontakt.') : '';
+  // In Ruhe entscheidet erst der gewählte Akku, ob der Stecker fehlen darf, siehe startBlockers().
+  if (first < 0) return '';
   if (!slots.slice(first, first + cells.length).every(filled)) return t('Zellen unklar erkannt. Bitte den Balancer-Stecker prüfen.');
   if (first > 0) return t('Der Balancer-Stecker sitzt versetzt oder hat schlechten Kontakt. Zieh ihn ab und steck ihn so ein, dass sein Minus am Minus der Buchse sitzt.');
   const sum = cells.reduce((total, mv) => total + mv, 0) / 1000;
@@ -209,8 +237,10 @@ function parseStatus(f) {
 function currentWarning(battery, mode) {
   const amps = chargeCurrent(battery, mode);
   const rate = amps / (battery.capacity / 1000);
-  const { maxC } = CHEMISTRIES[battery.type];
-  if (mode === 'discharge' || rate <= maxC * 1.05) return '';
+  const { maxC, peak } = CHEMISTRIES[battery.type];
+  if (mode === 'discharge') return '';
+  if (peak && rate < 0.45) return t('{0} A sind nur {1} C. Unter 0,5 C erkennt das Ladegerät bei {2} womöglich nicht, wann der Akku voll ist.', decimal(amps, 1), decimal(rate, 1), battery.type);
+  if (rate <= maxC * 1.05) return '';
   return t('{0} A sind {1} C. Für {2} nennt die Anleitung höchstens {3} C, hier also {4} A.',
     decimal(amps, 1), decimal(rate, 1), battery.type, maxC, decimal(maxC * battery.capacity / 1000, 1));
 }
@@ -320,10 +350,8 @@ function parseMeasurement(f) {
 
 /** Was auf der Seite eingestellt ist. mode ist null, wenn die App die Funktion nicht kennt. */
 function parseProgram(f) {
-  const known = f[6] >= LIMITS.cells[0] && f[6] <= LIMITS.cells[1];
-  const type = known && Object.keys(CHEMISTRIES).find(name => CHEMISTRIES[name].code === f[5]);
-  // Die Nummern der Funktionen gelten nur für Lithium-Akkus.
-  const mode = type && Object.keys(MODES).find(name => MODES[name].code === f[7]);
+  const type = Object.keys(CHEMISTRIES).find(name => CHEMISTRIES[name].code === f[5] && cellChoices(name).includes(f[6]));
+  const mode = type && Object.keys(MODES).find(name => modeCode(type, name) === f[7]);
   return { mode: mode || null, type: type || null, cells: f[6] };
 }
 
@@ -334,6 +362,28 @@ function programMatches(f, battery, mode) {
   return f[5] === p.chemistry && f[6] === p.cells && f[7] === p.mode && sameCurrents;
 }
 
+/** Prüfungen für Akkus ohne Balancer-Stecker. Die Zellenzahl lässt sich nur an der Gesamtspannung abschätzen. */
+function packBlockers(battery, status, mode) {
+  if (status.cells.length || status.wiring) return [t('Am Balancer-Stecker sind Zellen angeschlossen, das passt nicht zu {0}. Ist das ein Lithium-Akku?', battery.type)];
+  if (!onlyMain(status)) return [t('Kein Akku erkannt.')];
+  const { resting: [low, high], cutoff } = CHEMISTRIES[battery.type];
+  const each = status.volts * 1000 / battery.cells;
+  if (each < low || each > high) {
+    return [t('Gemessen sind {0} V. Bei {1} mit {2} Zellen wären {3} bis {4} V glaubwürdig. Stimmen Akkutyp und Zellenzahl?',
+      decimal(status.volts, 2), battery.type, battery.cells, decimal(low * battery.cells / 1000, 1), decimal(high * battery.cells / 1000, 1))];
+  }
+  const empty = battery.cutoffMv ?? cutoff;
+  if (mode === 'discharge' && each <= empty) return [t('Der Akku ist schon bei {0} je Zelle oder darunter.', volts(empty))];
+  if (mode === 'charge' && battery.chargeMv && each >= battery.chargeMv) return [t('Der Akku ist schon bei {0} je Zelle oder darüber.', volts(battery.chargeMv))];
+  return [];
+}
+
+/**
+ * Sicherung für NiMH und NiCd: Erkennt das Ladegerät den Spannungsabfall nicht, lädt es immer weiter.
+ * Spätestens bei 130 Prozent der Kapazität stoppt die Android-App. 0 heißt ohne Grenze.
+ */
+const chargeLimit = (battery, mode) => mode === 'charge' && CHEMISTRIES[battery.type].peak ? Math.round(battery.capacity * 1.3) : 0;
+
 /** Gründe, warum dieser Akku auf dieser Seite jetzt nicht gestartet werden darf. */
 function startBlockers(battery, status, mode) {
   if (!status) return [t('Noch keine Daten vom Ladegerät.')];
@@ -341,7 +391,9 @@ function startBlockers(battery, status, mode) {
   if (![STATE.IDLE, STATE.DONE, STATE.READY].includes(status.state)) {
     return [status.error || t('Die Seite ist nicht bereit: {0}', stateName(status.state))];
   }
+  if (!hasBalancer(battery.type)) return packBlockers(battery, status, mode);
   if (status.wiring) return [status.wiring];
+  if (onlyMain(status)) return [t('Der Balancer-Stecker fehlt oder hat keinen Kontakt.')];
   if (!status.cells.length) return [t('Kein Akku erkannt. Ist der Balancer-Stecker eingesteckt?')];
   const blockers = [];
   if (status.cells.length !== battery.cells) {
@@ -429,8 +481,8 @@ function fromQrText(text) {
 // Beim Lesen gelten deutsche und englische Feldnamen, Komma oder Punkt und jede Groß- und Kleinschreibung.
 const FILE_FIELDS = {
   name: { label: 'Name', key: /^name$/, problem: 'Bitte einen Namen eingeben.' },
-  type: { label: 'Akkutyp', key: /^(akkutyp|typ|battery type|type)$/, problem: 'Akkutyp: LiPo, LiHV, LiIon oder LiFe.' },
-  cells: { label: 'Zellen', key: /^(zellen|zellenzahl|cells|cell count)$/, unit: 's', problem: 'Zellenzahl: 1 bis 6.' },
+  type: { label: 'Akkutyp', key: /^(akkutyp|typ|battery type|type)$/, problem: 'Akkutyp: LiPo, LiHV, LiIon, LiFe, NiMH, NiCd oder Pb.' },
+  cells: { label: 'Zellen', key: /^(zellen|zellenzahl|cells|cell count)$/, unit: 's', problem: 'Zellenzahl: Sie passt nicht zu einem Akku.' },
   // Manche Editoren zerstören Umlaute, deshalb zählt nur der Wortanfang.
   capacity: { label: 'Kapazität', key: /^(kapazit\S{1,3}|capacity)$/, unit: 'mah', shownUnit: ' mAh', problem: 'Kapazität: 50 bis 50000 mAh.' },
   chargeA: { label: 'Ladestrom', key: /^(ladestrom|charge current)$/, unit: 'a', shownUnit: ' A', problem: 'Ladestrom: 0,1 bis 20 A.' },
@@ -514,5 +566,5 @@ function compareFile(text, existing, newId) {
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { runPlan, secondsLeft, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
+  module.exports = { chargeLimit, supports, runPlan, secondsLeft, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
 }

@@ -132,6 +132,17 @@ public class RunWatchTest {
         t.expect("selbst getrennt", "idle");
 
         t = running(A);
+        t.watch.sides[A].limitMah = 520;
+        t.watch.onData(status(A, 1, 2, 7), t.now);
+        t.expect("unter der Lademenge läuft es weiter");
+        t.watch.onData(status(A, 1, 2, 8), t.now);
+        t.watch.onData(status(A, 1, 2, 9), t.now);
+        t.expect("Lademenge erreicht, stoppt bis es steht", "ask1", "ask1");
+        t.read(A, 2);
+        t.expect("Lademenge gemeldet", "ended0:5:0", "idle");
+        if (t.watch.sides[A].limitMah != 0) throw new AssertionError("Grenze bleibt stehen");
+
+        t = running(A);
         byte[] whole = status(A, 3, 0, 0);
         t.watch.onData(new byte[] {0x0f, 0x22, 1}, t.now);
         t.watch.onData(Arrays.copyOfRange(whole, 0, 20), t.now);

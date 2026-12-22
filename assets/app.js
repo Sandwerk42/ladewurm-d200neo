@@ -117,6 +117,7 @@ function sendNoteTexts() {
     endedText: t('Das Ladegerät hat aufgehört, aber nicht „fertig“ gemeldet. Bitte dort nachsehen.'),
     stopped: t('Gestoppt: {0}'),
     look: t('Bitte am Ladegerät nachsehen.'),
+    limitText: t(LIMIT_TEXT),
     lost: t('Verbindung zum Ladegerät verloren'),
     lostText: t('Der Vorgang läuft dort vermutlich weiter. Ob er fertig wird, sieht die App gerade nicht. Bitte nachsehen.'),
     killed: t('Überwachung unterbrochen'),
@@ -124,6 +125,8 @@ function sendNoteTexts() {
     errors: Object.fromEntries(Object.entries(ERRORS).map(([code, text]) => [code, t(text)])),
   }));
 }
+
+const LIMIT_TEXT = 'Die App hat gestoppt, weil 130 Prozent der Kapazität geladen sind. Das Ladegerät hat das Ende nicht erkannt. Prüfe, ob der Akku warm ist.';
 
 const sharedInfo = { A: '', B: '' };
 
@@ -141,7 +144,7 @@ function shareRunInfo(side) {
   const finish = left === null ? 0 : Math.round((Date.now() + left * 1000) / step) * step;
   if (sharedInfo[side] === label + finish) return;
   sharedInfo[side] = label + finish;
-  window.Ladegeraet.setRunInfo(side, label, String(finish));
+  window.Ladegeraet.setRunInfo(side, label, String(finish), String(jobs[side]?.limit || 0));
 }
 
 /** Android ruft das auch auf, wenn man aus den Einstellungen zurückkommt. */
@@ -255,6 +258,7 @@ function onLinkEvent(type, value, extra) {
     setLinkText('Verbunden mit {0}', value);
     poll();
   }
+  if (type === 'limit') tell(`${t('Seite {0}', value)}: ${t(LIMIT_TEXT)}`);
   if (type === 'error') {
     disconnected();
     setLinkText(value, extra && t(extra));
@@ -268,6 +272,8 @@ function disconnected() {
   resistances.A = resistances.B = null;
   measuring?.resolve(null);
   programs.A = programs.B = null;
+  // Nach dem Trennen kennt Android die Lademenge nicht mehr, deshalb muss sie neu geschickt werden.
+  sharedInfo.A = sharedInfo.B = '';
   codeKnown = false;
   $('connect').disabled = false;
   render();
@@ -427,7 +433,7 @@ const lostContact = { A: 0, B: 0 }; // Abfragen in Folge, bei denen die Zellen w
 async function checkContact(side) {
   const s = status[side];
   if (!s || busy || stopping.has(side)) return;
-  const lost = s.state === STATE.WORKING && jobs[side] && (s.wiring || !s.cells.length);
+  const lost = s.state === STATE.WORKING && jobs[side] && hasBalancer(jobs[side].type || 'LiPo') && (s.wiring || !s.cells.length);
   lostContact[side] = lost ? lostContact[side] + 1 : 0;
   if (lostContact[side] < 3) return;
   lostContact[side] = 0;
@@ -507,7 +513,7 @@ async function startSide(side, battery, mode) {
   const before = await readStatus(side);
   const blockers = startBlockers(battery, before, mode);
   if (blockers.length) return blockers.join(' ');
-  jobs[side] = { name: battery.name, mode, type: battery.type, plan: runPlan(battery, mode, before.cells), at: Date.now() };
+  jobs[side] = { name: battery.name, mode, type: battery.type, plan: before.cells.length ? runPlan(battery, mode, before.cells) : null, limit: chargeLimit(battery, mode), at: Date.now() };
   save('jobs.v1', jobs);
   let problem = '';
   try {
@@ -564,6 +570,7 @@ function summary(battery, mode) {
   const charge = decimal(chargeCurrent(battery, mode), 1);
   const discharge = decimal(battery.dischargeA, 1);
   if (mode === 'discharge') return t('{0}, entlädt mit {1} A bis {2} je Zelle', pack, discharge, volts(battery.cutoffMv ?? chemistry.cutoff));
+  if (chemistry.peak) return t('{0}, {1} A bis zum Delta-Peak von {2} mV, die App stoppt spätestens bei {3} mAh', pack, charge, chemistry.peak, chargeLimit(battery, mode));
   if (mode === 'storage') return t('{0}, lädt mit {1} A oder entlädt mit {2} A, Ziel {3} je Zelle', pack, charge, discharge, volts(chemistry.storage));
   return t('{0}, {1} A, Ziel {2} je Zelle', pack, charge, volts(battery.chargeMv ?? chemistry.charge));
 }
@@ -575,12 +582,22 @@ async function startPicked() {
   const cells = status[side]?.cells || [];
   const spread = cells.length ? Math.max(...cells) - Math.min(...cells) : 0;
   const tooStrong = currentWarning(battery, mode);
-  const parts = [t(MODES[mode].question, battery.name, side), summary(battery, mode)];
+  const chemistry = CHEMISTRIES[battery.type];
+  if (!hasBalancer(battery.type)) {
+    const nominal = decimal(chemistry.nominal * battery.cells, 1);
+    const sure = `${t('Ohne Balancer-Stecker kann die App Akkutyp und Zellenzahl nicht prüfen. Eine falsche Angabe kann den Akku zerstören oder in Brand setzen.')}\n\n${t('Steht auf deinem Akku wirklich {0} mit {1} V, also {2} Zellen?', battery.type, nominal, battery.cells)}`;
+    if (!await ask(sure, t('Ja, das stimmt'))) return;
+  }
+  const question = mode === 'charge' && !hasBalancer(battery.type) ? '{0} auf Seite {1} laden?' : MODES[mode].question;
+  const parts = [t(question, battery.name, side), summary(battery, mode)];
   if (changes.length) parts.push(t('Nur für diesen Vorgang: {0}.', changes.join(', ')));
   if (mode === 'discharge' && !battery.cutoffMv) parts.push(t('Danach ist der Akku leer. Bitte bald wieder laden oder auf Lagerspannung bringen.'));
   const warnings = [];
   if (tooStrong) warnings.push(t('Achtung: {0}', tooStrong));
   if (spread > 200) warnings.push(t('Achtung: Die Zellen liegen {0} mV auseinander.', spread));
+  if (!hasBalancer(battery.type)) warnings.push(t('Achtung: {0} ist noch nie am echten Ladegerät getestet. Vergleiche gleich nach dem Start Typ, Zellenzahl und Strom mit dem Display.', battery.type));
+  const limit = chargeLimit(battery, mode);
+  if (limit) warnings.push(t('Der Stopp bei {0} mAh klappt nur, solange die App mit dem Ladegerät verbunden ist.', limit));
   parts.push(...warnings);
   parts.push(t('Bitte bleib in der Nähe.'));
   const ok = await ask(parts.join('\n\n'), t('Jetzt starten'));
@@ -660,7 +677,7 @@ function renderSide(side) {
   else if (s.error) parts.info.textContent = s.error;
   else if (s.state === STATE.WORKING || s.state === STATE.DONE) parts.info.textContent = activity(side, s);
   else if (s.wiring) parts.info.textContent = t('Stecker prüfen');
-  else parts.info.textContent = s.cells.length ? t('{0}S bereit', s.cells.length) : t('kein Akku');
+  else parts.info.textContent = s.cells.length ? t('{0}S bereit', s.cells.length) : onlyMain(s) ? t('ohne Balancer') : t('kein Akku');
 }
 
 function renderBatteries() {
@@ -688,6 +705,13 @@ function buildChoices() {
   choice($('sideChoice'), ['A', 'B'].map(side => [side, t('Seite {0}', side), '']), 'side');
   const notes = { balance: t('empfohlen'), charge: t('ohne Balance'), storage: t('auf Lagerspannung'), discharge: t('bis leer') };
   choice($('modeChoice'), Object.entries(MODES).map(([key, mode]) => [key, t(mode.name), notes[key]]), 'mode');
+}
+
+/** Funktionen für diesen Akkutyp. Sind alle davon in den Optionen ausgeblendet, zählen sie trotzdem, sonst ginge nichts. */
+function modesFor(type) {
+  const possible = Object.keys(MODES).filter(mode => supports(type, mode));
+  const visible = possible.filter(shown);
+  return visible.length ? visible : possible;
 }
 
 let runInputs = {}; // Eingaben nur für den nächsten Vorgang, je Feld als Text.
@@ -720,7 +744,7 @@ function stepButton(sign, name, step) {
 
 /** Baut die Felder neu. Nur bei anderem Akku oder anderer Funktion, sonst ginge beim Tippen der Cursor verloren. */
 function buildRunFields() {
-  $('runFields').replaceChildren(...(RUN_FIELDS[picked.mode] || []).map(field => {
+  $('runFields').replaceChildren(...runFields(current.type, picked.mode).map(field => {
     const [factor, digits, unit] = isVoltage(field) ? [1000, 2, 'V'] : [1, 1, 'A'];
     const name = t(RUN_LABELS[field]);
     const [min, max] = limits(current.type, field).map(value => value / factor);
@@ -749,7 +773,7 @@ $('runReset').onclick = () => { runInputs = {}; buildRunFields(); render(); };
 /** Zellen, Spannung und geschätzter Ladestand einer Seite für den gewählten Akku. */
 function sideFacts(s) {
   const level = shown('level') && s.cells.length === current.cells ? chargeLevel(current.type, s) : null;
-  return [`${s.cells.length}S`, `${decimal(s.volts, 2)} V`, ...(level === null ? [] : [`≈ ${level} %`])].join(', ');
+  return [...(s.cells.length ? [`${s.cells.length}S`] : []), `${decimal(s.volts, 2)} V`, ...(level === null ? [] : [`≈ ${level} %`])].join(', ');
 }
 
 function renderUse() {
@@ -763,13 +787,14 @@ function renderUse() {
   for (const button of $('sideChoice').children) {
     const s = status[button.dataset.value];
     button.setAttribute('aria-pressed', button.dataset.value === picked.side);
-    button.lastChild.textContent = !s ? t('keine Daten') : s.state === STATE.WORKING ? t('läuft') : s.wiring ? t('Stecker prüfen') : s.cells.length ? sideFacts(s) : t('leer');
+    button.lastChild.textContent = !s ? t('keine Daten') : s.state === STATE.WORKING ? t('läuft') : s.wiring ? t('Stecker prüfen') : s.cells.length || onlyMain(s) ? sideFacts(s) : t('leer');
   }
   for (const button of $('modeChoice').children) {
-    button.hidden = !shown(button.dataset.value);
+    button.hidden = !modesFor(current.type).includes(button.dataset.value);
+    if (button.dataset.value === 'charge') button.lastChild.textContent = hasBalancer(current.type) ? t('ohne Balance') : t('bis voll');
     button.setAttribute('aria-pressed', button.dataset.value === picked.mode);
   }
-  $('measure').hidden = $('measured').hidden = !shown('measure');
+  $('measure').hidden = $('measured').hidden = !shown('measure') || !hasBalancer(current.type);
   let hint = '';
   let blocked = true;
   if (busy) hint = t('Startet und prüft …');
@@ -803,7 +828,7 @@ function openBattery(battery) {
   renderMeasurements();
   // Ist nur an einer Seite ein passender Akku, wird sie vorgeschlagen.
   const fitting = ['A', 'B'].filter(side => !startBlockers(battery, status[side]).length);
-  const modes = Object.keys(MODES).filter(shown);
+  const modes = modesFor(battery.type);
   picked = { side: fitting.length === 1 ? fitting[0] : '', mode: modes.length === 1 ? modes[0] : '' };
   runInputs = {};
   buildRunFields();
@@ -852,6 +877,7 @@ function renderLive() {
   $('liveMeasure').disabled = busy || Boolean(measuring);
   $('liveMeasure').textContent = measuring?.side === liveSide ? t('Misst, das dauert einige Sekunden …') : t('Widerstand messen');
   $('wiring').textContent = s?.wiring || '';
+  $('noBalancer').hidden = !s || !onlyMain(s) || active;
   $('liveCells').hidden = !shown('cells') || !s?.cells.length || Boolean(s.wiring);
   $('liveChart').hidden = !shown('chart') || !active || traces[liveSide].length < 2;
   if (!s) {
@@ -863,7 +889,7 @@ function renderLive() {
   const running = working ? programs[liveSide] : null;
   const pack = active && job ? job.name : running?.type ? `${running.type} ${running.cells}S` : '';
   $('liveState').textContent = s.error || [pack, s.wiring && !active ? t('Stecker prüfen') : activity(liveSide, s)].filter(Boolean).join(' · ');
-  const attached = s.cells.length || s.wiring || working;
+  const attached = s.cells.length || onlyMain(s) || s.wiring || working;
   $('liveVolts').textContent = attached ? decimal(s.volts, 2) : t('kein Akku');
   if (attached) $('liveVolts').append(element('small', 'V'));
   const values = [];
@@ -1020,7 +1046,7 @@ function openForm(battery) {
   $('formTitle').textContent = battery ? t('Akku bearbeiten') : t('Akku anlegen');
   $('fName').value = b.name;
   $('fType').value = b.type;
-  $('fCells').value = b.cells;
+  fillCells(b.cells);
   $('fCapacity').value = b.capacity;
   $('fCharge').value = typed(b.chargeA);
   $('fDischarge').value = typed(b.dischargeA);
@@ -1032,20 +1058,35 @@ function openForm(battery) {
   show('form');
 }
 
+/** Zellenzahlen, die es für den Akkutyp gibt. Ohne Balancer-Stecker steht die Nennspannung dabei, denn die steht auf dem Akku. */
+function fillCells(wanted) {
+  const type = $('fType').value;
+  const { nominal } = CHEMISTRIES[type];
+  const choices = cellChoices(type);
+  $('fCells').replaceChildren(...choices.map(count => {
+    const option = element('option', nominal ? t('{0} Zellen ({1} V)', count, decimal(nominal * count, 1)) : String(count));
+    option.value = count;
+    return option;
+  }));
+  $('fCells').value = choices.includes(wanted) ? wanted : nominal ? 6 : 3;
+  $('storageRow').hidden = !hasBalancer(type);
+}
+
 let chargeTyped = false;
 let dischargeTyped = false;
 function showRate() {
   const rate = number('fCharge') / (number('fCapacity') / 1000);
   const tooHigh = rate > CHEMISTRIES[$('fType').value].maxC * 1.05;
-  $('rate').textContent = Number.isFinite(rate) ? t(tooHigh ? 'Das sind {0} C. Das ist mehr, als die Anleitung für diesen Akkutyp nennt.' : 'Das sind {0} C.', decimal(rate, 1)) : t('1 C ist der übliche Wert.');
+  $('rate').textContent = Number.isFinite(rate) ? t(tooHigh ? 'Das sind {0} C. Das ist mehr, als die Anleitung für diesen Akkutyp nennt.' : 'Das sind {0} C.', decimal(rate, 1)) : t('{0} C ist der übliche Wert.', decimal(CHEMISTRIES[$('fType').value].usualC || 1, 1));
 }
 $('fCapacity').oninput = () => {
   const amps = number('fCapacity') / 1000;
-  if (!chargeTyped && amps) $('fCharge').value = decimal(Math.min(20, Math.max(0.1, Math.floor(amps * 10 + 1e-6) / 10)), 1);
+  const usual = amps * (CHEMISTRIES[$('fType').value].usualC || 1);
+  if (!chargeTyped && amps) $('fCharge').value = decimal(Math.min(20, Math.max(0.1, Math.floor(usual * 10 + 1e-6) / 10)), 1);
   if (!dischargeTyped && amps) $('fDischarge').value = decimal(suggestedDischarge(amps * 1000), 1);
   showRate();
 };
-$('fType').onchange = showRate;
+$('fType').onchange = () => { fillCells(Number($('fCells').value)); $('fCapacity').oninput(); };
 $('fDischarge').oninput = () => { dischargeTyped = true; };
 $('fCharge').oninput = () => { chargeTyped = true; showRate(); };
 
@@ -1058,7 +1099,7 @@ $('batteryForm').onsubmit = event => {
     name: $('fName').value.trim(), type: $('fType').value, cells: Number($('fCells').value),
     capacity: number('fCapacity'), chargeA: number('fCharge'), dischargeA: number('fDischarge'),
   };
-  if ($('fStorage').value.trim()) battery.storageA = number('fStorage');
+  if (hasBalancer(battery.type) && $('fStorage').value.trim()) battery.storageA = number('fStorage');
   const problems = batteryProblems(battery);
   $('formError').textContent = problems.join(' ');
   if (problems.length) return;
@@ -1199,7 +1240,7 @@ async function importBatteries(text) {
   const describe = b => {
     const values = [facts(b), t('Entladen {0} A', decimal(b.dischargeA, 1))];
     if (b.storageA !== undefined) values.push(t('Lagern {0} A', decimal(b.storageA, 1)));
-    const warnings = new Set([currentWarning(b, 'balance'), currentWarning(b, 'storage')]);
+    const warnings = new Set([currentWarning(b, 'charge'), currentWarning(b, 'storage')]);
     return [`${b.name}: ${values.join(', ')}`, ...warnings].filter(Boolean).join('\n');
   };
   const notes = [];

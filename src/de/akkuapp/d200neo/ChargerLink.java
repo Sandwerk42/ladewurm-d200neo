@@ -192,12 +192,26 @@ class ChargerLink {
         if (!gatt.writeCharacteristic(channel)) listener.onLinkEvent("log", "Senden abgelehnt: {0}", hex(frame));
     }
 
-    /** Zweite Sicherung neben protocol.js: nur Lithium, 1 bis 6 Zellen, Laden, Lagern oder Entladen, höchstens 20 A. */
+    /** NiMH, NiCd (4, 5) und Pb (6): nur Laden und Entladen. Bei Nickel steht statt der Ladespannung der Delta-Peak in mV. */
+    private static boolean isAllowedPack(byte[] f) {
+        boolean lead = f[4] == 6;
+        if (lead ? f[5] != 3 && f[5] != 6 && f[5] != 12 : f[5] < 4 || f[5] > 15) return false;
+        for (int i = 13; i <= 18; i++) if (f[i] != 0) return false;
+        int lower = ((f[9] & 0xff) << 8) + (f[10] & 0xff);
+        int upper = ((f[11] & 0xff) << 8) + (f[12] & 0xff);
+        if (f[8] < 1 || f[8] > 20 || lower < (lead ? 1800 : 600) || lower > (lead ? 2000 : 1000)) return false;
+        if (f[6] == (lead ? 1 : 2)) return f[7] == 0 && upper == 0;
+        return f[6] == 0 && (f[7] & 0xff) >= 1 && (f[7] & 0xff) <= 200
+                && upper >= (lead ? 2300 : 3) && upper <= (lead ? 2400 : 12);
+    }
+
+    /** Zweite Sicherung neben protocol.js: Bei Lithium 1 bis 6 Zellen, Laden, Lagern oder Entladen, höchstens 20 A. */
     static boolean isAllowed(byte[] f) {
         if (f.length < 5 || f[0] != 0x0f || f[1] != f.length - 2 || (f[3] != 1 && f[3] != 2)) return false;
         int command = f[2] & 0xff;
         if (command == QUERY_STATUS || command == QUERY_PROGRAM || command == QUERY_CELLS || command == STOP) return true;
         if (command != START || f.length != 20) return false;
+        if (f[4] >= 4 && f[4] <= 6) return isAllowedPack(f);
         if (f[4] < 0 || f[4] > 3 || f[5] < 1 || f[5] > 6 || f[8] < 0 || f[8] > 20 || f[17] != 0 || f[18] != 0) return false;
         int lower = ((f[9] & 0xff) << 8) + (f[10] & 0xff);
         int upper = ((f[11] & 0xff) << 8) + (f[12] & 0xff);

@@ -18,6 +18,7 @@ This app is still being tested. Tested with: **SkyRC D200neo, model 100196, hard
 | Charge without balancing | not yet |
 | Storage on side B, start | yes |
 | Discharge | not yet |
+| NiMH, NiCd and Pb | not yet |
 | Resistance measurement on side A | yes |
 | Complete charge, then storage, on side A and B | yes |
 
@@ -59,6 +60,7 @@ Die App wird noch getestet, und zwar mit: **SkyRC D200neo, Modell 100196, Hardwa
 | Laden ohne Balance | noch nicht |
 | Lagern auf Seite B, Start | ja |
 | Entladen | noch nicht |
+| NiMH, NiCd und Pb | noch nicht |
 | Widerstand messen auf Seite A | ja |
 | Vollständig laden, danach lagern, auf Seite A und B | ja |
 

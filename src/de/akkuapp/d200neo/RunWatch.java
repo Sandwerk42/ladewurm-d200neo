@@ -13,6 +13,8 @@ class RunWatch {
     static final int ENDED = 3;
     /** Die App selbst hat den Stopp gesendet. */
     static final int STOPPED = 4;
+    /** Gestoppt, weil mehr geladen wurde, als in den Akku passt. */
+    static final int LIMIT = 5;
 
     interface Output {
         void send(byte[] frame);
@@ -49,6 +51,9 @@ class RunWatch {
         int seconds;
         int millivolts;
         int milliamps;
+        /** Ab dieser Menge stoppt die App. 0 heißt ohne Grenze. */
+        int limitMah;
+        private boolean limitHit;
         private int otherReads;
         private long seenAt;
         private long askedAt;
@@ -96,7 +101,10 @@ class RunWatch {
         connected = false;
         lostReported = false;
         boolean any = anyRunning();
-        sides[0].running = sides[1].running = false;
+        for (Side side : sides) {
+            side.running = side.limitHit = false;
+            side.limitMah = 0;
+        }
         if (any) output.idle();
     }
 
@@ -153,14 +161,21 @@ class RunWatch {
         }
         if (state == WORKING) {
             side.otherReads = 0;
-            if (side.running) return;
-            side.running = true;
-            output.started(number);
+            if (!side.running) {
+                side.running = true;
+                output.started(number);
+            }
+            if (side.limitMah > 0 && side.mah >= side.limitMah) {
+                side.limitHit = true;
+                // Bei jedem Lesen wieder, bis das Ladegerät wirklich steht.
+                output.send(new byte[] {0x0f, 3, (byte) STOP, (byte) (number + 1), (byte) (STOP + number + 1)});
+            }
             return;
         }
         if (!side.running) return;
         boolean stopped = now - side.stopAt < STOP_COUNTS_MS;
-        if (stopped) end(number, STOPPED, 0);
+        if (side.limitHit) end(number, LIMIT, 0);
+        else if (stopped) end(number, STOPPED, 0);
         else if (state == STATE_DONE) end(number, DONE, 0);
         else if (state == STATE_ERROR) end(number, ERROR, f[5] != 0 ? f[5] & 0xff : f[6] & 0xff);
         // Ein einzelner anderer Zustand kann ein Übergang sein.
@@ -170,6 +185,8 @@ class RunWatch {
     private void end(int number, int how, int errorCode) {
         sides[number].running = false;
         sides[number].otherReads = 0;
+        sides[number].limitHit = false;
+        sides[number].limitMah = 0;
         output.ended(number, how, errorCode);
         if (!anyRunning()) output.idle();
     }

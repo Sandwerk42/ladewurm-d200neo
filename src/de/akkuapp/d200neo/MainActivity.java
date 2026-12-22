@@ -342,12 +342,12 @@ public class MainActivity extends Activity implements Charger.Page, Updater.List
 
         /** finish ist die geschätzte Uhrzeit in Millisekunden oder 0. Als Text, weil JavaScript nur Kommazahlen kennt. */
         @JavascriptInterface
-        public void setRunInfo(String side, final String label, final String finish) {
+        public void setRunInfo(String side, final String label, final String finish, final String limitMah) {
             final int number = side.equals("A") ? 0 : 1;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    charger.setRunInfo(number, label, Long.parseLong(finish));
+                    charger.setRunInfo(number, label, Long.parseLong(finish), Integer.parseInt(limitMah));
                 }
             });
         }

@@ -35,7 +35,7 @@ test('Lagerziele entsprechen der Anleitung', () => {
   assert.deepEqual(['LiPo', 'LiIon', 'LiFe', 'LiHV'].map(target), [3800, 3700, 3300, 3850]);
 });
 test('unzulässige Werte werden nie gebaut', () => {
-  for (const bad of [{ chargeA: 20.1 }, { chargeA: NaN }, { cells: 7 }, { cells: 2.5 }, { type: 'NiMH' }, { type: 'toString' }, { dischargeA: 3 }]) {
+  for (const bad of [{ chargeA: 20.1 }, { chargeA: NaN }, { cells: 7 }, { cells: 2.5 }, { type: 'NiMH' }, { type: 'NiMH', cells: 6 }, { type: 'Pb', cells: 6 }, { type: 'toString' }, { dischargeA: 3 }]) {
     assert.throws(() => p.startFrame('A', { ...pack, ...bad }, 'balance'));
   }
   assert.throws(() => p.startFrame('C', pack, 'balance'));
@@ -121,10 +121,40 @@ test('Stecker: versetzt, ohne Kontakt, Hauptstecker lose', () => {
   assert.match(status([1, 0, 0, ...good]).wiring, /versetzt/); // So lagen die Werte am 2026-12-22 am echten Gerät.
   assert.match(p.startBlockers(pack, status([1, 0, 0, ...good]))[0], /versetzt/);
   assert.match(status([3830, 0, 3830, 3830]).wiring, /unklar/);
-  assert.match(status([]).wiring, /keinen Kontakt/);
+  assert.match(p.startBlockers(pack, status([]))[0], /keinen Kontakt/);
   assert.equal(status([], 11490, 1).wiring, '');
   assert.match(status(good, 500).wiring, /passen nicht/);
   assert.equal(status(good, 500, 1).wiring, '');
+});
+const carson = { id: 'cars', name: 'Carson', type: 'NiMH', cells: 6, capacity: 3000, chargeA: 3, dischargeA: 0.5 };
+const lead = { ...carson, type: 'Pb', cells: 6, capacity: 7000, chargeA: 1 };
+const startBytes = (battery, mode) => hex(p.startFrame('B', battery, mode)).slice(9, -3);
+test('NiMH und Pb: Startbefehl wie im Mitschnitt des SkyRC-Programms', () => {
+  // Mitschnitte aus pyskyrc: 02 04 06 00 0a 05 03 84 00 06 und 02 06 0c 00 0a 05 07 08 09 60, danach die Erhaltungsladung, hier aus.
+  assert.equal(startBytes({ ...carson, chargeA: 1 }, 'charge'), '02 04 06 00 0a 05 03 84 00 06 00 00 00 00 00 00');
+  assert.equal(startBytes({ ...lead, cells: 12 }, 'charge'), '02 06 0c 00 0a 05 07 6c 09 60 00 00 00 00 00 00');
+  assert.equal(startBytes({ ...carson, type: 'NiCd' }, 'discharge'), '02 05 06 02 00 05 03 84 00 00 00 00 00 00 00 00');
+  assert.equal(startBytes(lead, 'discharge'), '02 06 06 01 00 05 07 6c 00 00 00 00 00 00 00 00');
+  for (const mode of ['balance', 'storage']) for (const b of [carson, lead]) assert.throws(() => p.startFrame('A', b, mode));
+  for (const bad of [{ ...carson, cells: 3 }, { ...carson, cells: 16 }, { ...lead, cells: 5 }]) assert.throws(() => p.startFrame('A', bad, 'charge'));
+});
+test('NiMH und Pb: Gesamtspannung muss zu Typ und Zellenzahl passen', () => {
+  const status = (volts, cells = []) => ({ ...p.parseStatus(sideB), state: 2, wiring: '', cells, volts });
+  assert.deepEqual(p.startBlockers(carson, status(7.6), 'charge'), []);
+  assert.deepEqual(p.startBlockers(lead, status(12.4), 'charge'), []);
+  assert.match(p.startBlockers(carson, status(12.4), 'charge')[0], /glaubwürdig/);
+  assert.match(p.startBlockers(lead, status(7.6), 'charge')[0], /glaubwürdig/);
+  assert.match(p.startBlockers(carson, status(0.1), 'charge')[0], /Kein Akku/);
+  assert.match(p.startBlockers(carson, status(7.6, [3800, 3800]), 'charge')[0], /Lithium/);
+  assert.match(p.startBlockers(lead, status(11.4), 'discharge')[0], /schon bei 1,90 V/);
+  assert.equal(p.chargeLimit(carson, 'charge'), 3900);
+  assert.equal(p.chargeLimit(carson, 'discharge') + p.chargeLimit(lead, 'charge') + p.chargeLimit(pack, 'charge'), 0);
+});
+test('NiMH und Pb überstehen die Akku-Datei', () => {
+  for (const b of [carson, lead]) {
+    assert.equal(read(p.toFileText([b])).added[0].type, b.type);
+    assert.equal(read(p.toFileText([b])).added[0].cells, 6);
+  }
 });
 test('echte Messung eines D200neo', () => {
   const f = bytes('0f 1f 58 01 2c a9 80 99 0e e4 80 33 0e e2 80 33 0e e3 80 33 00 00 00 00 00 00 00 00 00 00 00 00 33');
@@ -194,13 +224,14 @@ test('Akku-Datei: von Hand geschrieben', () => {
 test('Akku-Datei: falsche Werte werden mit Zeile abgelehnt', () => {
   const lines = ['Name: X', 'Typ: LiPo', 'Zellen: 3', 'Kapazität: 2200 mAh', 'Ladestrom: 2,2 A', 'Entladestrom: 1 A'];
   const change = (i, line) => lines.map((old, k) => k === i ? line : old).join('\n');
-  const wrong = [[1, 'Typ: NiMH'], [1, 'Typ: toString'], [2, 'Zellen: 7'], [2, 'Zellen: 2,5'], [3, 'Kapazität: 2.200'], [3, 'Kapazität: 2,2 Ah'],
+  const wrong = [[1, 'Typ: NiZn'], [1, 'Typ: toString'], [2, 'Zellen: 16'], [2, 'Zellen: 2,5'], [3, 'Kapazität: 2.200'], [3, 'Kapazität: 2,2 Ah'],
     [4, 'Ladestrom: 22'], [4, 'Ladestrom: -1'], [4, 'Ladestrom: 1e1'], [4, 'Ladestrom: 2200 mA'], [4, 'Ladestrom:'], [5, 'Entladestrom: 5'], [4, 'Ladestorm: 2'], [5, 'Ladestrom: 2']];
   for (const [i, line] of wrong) {
     const result = read(change(i, line));
     assert.equal(result.added.length, 0, line);
     assert.match(result.errors[0], new RegExp(`^Zeile ${i + 1}:`), line);
   }
+  assert.match(read(change(2, 'Zellen: 7')).errors[0], /1 bis 6/);
   const good = lines.join('\n').replace('X', 'Gut');
   assert.deepEqual(read(change(4, 'Ladestrom: 99') + '\n' + good).added.map(b => b.name), ['Gut']);
   assert.match(read('Name: X\nTyp: LiPo').errors[0], /Es fehlt Zellen, Kapazität, Ladestrom, Entladestrom/);

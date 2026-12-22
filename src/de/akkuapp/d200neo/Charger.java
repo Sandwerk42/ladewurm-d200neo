@@ -124,7 +124,8 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
         else if (watch.anyRunning()) keepAlive();
     }
 
-    void setRunInfo(int side, String label, long finish) {
+    void setRunInfo(int side, String label, long finish, int limitMah) {
+        watch.sides[side].limitMah = limitMah;
         labels[side] = label;
         finishAt[side] = finish;
     }
@@ -212,6 +213,11 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
         if (how == RunWatch.STOPPED) {
             // Bei sichtbarer App hat jemand selbst gestoppt oder sieht den Grund dort. Sonst war es die App, etwa bei losem Stecker.
             if (!visible) result(RESULT_NOTE + side, fill(text("stopped"), label), text("look"));
+            return;
+        }
+        if (how == RunWatch.LIMIT) {
+            result(RESULT_NOTE + side, fill(text("stopped"), label), text("limitText"));
+            if (page != null) page.onLinkEvent("limit", side == 0 ? "A" : "B", "");
             return;
         }
         RunWatch.Side values = watch.sides[side];

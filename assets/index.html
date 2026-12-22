@@ -18,6 +18,7 @@
     <p id="liveState" role="status"></p>
     <p id="liveVolts"></p>
     <p id="wiring" class="bad" role="alert"></p>
+    <p id="noBalancer" hidden>Kein Balancer-Stecker erkannt. Bei NiMH, NiCd und Pb ist das richtig. Bei LiPo, LiHV, Li-Ion und LiFe bitte einstecken.</p>
     <dl id="liveValues"></dl>
     <button id="liveStop" class="main">Stopp</button>
     <button id="pick" class="main">Akku auswählen</button>
@@ -57,12 +58,13 @@
     <label>Name<input id="fName" maxlength="40" autocomplete="off" placeholder="z. B. Heli 1"></label>
     <label>Akkutyp<select id="fType">
       <option value="LiPo">LiPo (4,20 V)</option><option value="LiHV">LiHV (4,35 V)</option>
-      <option value="LiIon">Li-Ion (4,10 V)</option><option value="LiFe">LiFe (3,65 V)</option></select></label>
-    <label>Zellen (S)<select id="fCells"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+      <option value="LiIon">Li-Ion (4,10 V)</option><option value="LiFe">LiFe (3,65 V)</option>
+      <option value="NiMH">NiMH</option><option value="NiCd">NiCd</option><option value="Pb">Pb, Blei (2,40 V)</option></select></label>
+    <label>Zellen (S)<select id="fCells"></select></label>
     <label>Kapazität (mAh)<input id="fCapacity" inputmode="numeric"></label>
     <label>Ladestrom (A)<input id="fCharge" inputmode="decimal"></label>
     <p id="rate"></p>
-    <label>Ladestrom beim Lagern (A, leer: wie beim Laden)<input id="fStorage" inputmode="decimal"></label>
+    <label id="storageRow">Ladestrom beim Lagern (A, leer: wie beim Laden)<input id="fStorage" inputmode="decimal"></label>
     <label>Entladestrom (A, höchstens 2)<input id="fDischarge" inputmode="decimal"></label>
     <p id="formError" class="bad" role="alert"></p>
     <button class="main">Speichern</button>
@@ -103,7 +105,7 @@
   <h2>Testversion</h2>
   <p>Getestet mit: SkyRC D200neo, Modell 100196, Hardware 1.00, Firmware 3.26. Andere Geräte und Versionen sind nicht geprüft.</p>
   <p>Am echten Ladegerät geprüft: Verbinden, Live-Daten, Balance-Laden auf Seite A starten und stoppen, auf Seite B starten, Lagern auf Seite B starten, Widerstand messen auf Seite A, vollständig laden und danach lagern auf Seite A und B.</p>
-  <p>Noch nicht geprüft: Laden ohne Balance und Entladen.</p>
+  <p>Noch nicht geprüft: Laden ohne Balance, Entladen, NiMH, NiCd und Pb.</p>
   <h2>Sicherheit</h2>
   <p>Benutzung auf eigene Gefahr. Lass Akkus beim Laden nie unbeaufsichtigt und prüfe vor jedem Start Akkutyp, Zellenzahl und Strom am Display des Ladegeräts. Ladewurm ist keine App von SkyRC.</p>
 </main>

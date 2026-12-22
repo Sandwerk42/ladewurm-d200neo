@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "0.20",
-  "notes": "Notification when a run finishes, time left, plus and minus before the start, storage current per battery",
-  "notesDe": "Meldung aufs Handy, Restzeit, Plus und Minus vor dem Start, eigener Strom fürs Lagern",
-  "sha256": "745c66fbf1b1690add25e12fbfb75eabebdaa8176cf3afb6cecdd979680d4311"
+  "versionCode": 21,
+  "versionName": "0.21",
+  "notes": "New battery types NiMH, NiCd and Pb (not tested on a real charger yet), notification when a run finishes, time left, estimated charge level, separate storage current, values with plus and minus before the start.",
+  "notesDe": "Neue Akkutypen NiMH, NiCd und Pb (noch nicht am echten Ladegerät getestet), Meldung wenn ein Vorgang fertig ist, Restzeit, geschätzter Ladestand, eigener Strom fürs Lagern, Werte vor dem Start mit Plus und Minus.",
+  "sha256": "db657123138f8f7dc77f350466daa5e7011fde29b4da422a71b46baccc784a7e"
 }
