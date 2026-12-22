@@ -126,6 +126,24 @@ test('Stecker: versetzt, ohne Kontakt, Hauptstecker lose', () => {
   assert.match(status(good, 500).wiring, /passen nicht/);
   assert.equal(status(good, 500, 1).wiring, '');
 });
+test('echte Messung eines D200neo', () => {
+  const f = bytes('0f 1f 58 01 2c a9 80 99 0e e4 80 33 0e e2 80 33 0e e3 80 33 00 00 00 00 00 00 00 00 00 00 00 00 33');
+  assert.deepEqual(new p.FrameReader().push(f), [f]);
+  assert.equal(p.totalResistance(f), 15.3);
+  assert.deepEqual(p.parseMeasurement(f), [{ mv: 3812, mohm: 5.1 }, { mv: 3810, mohm: 5.1 }, { mv: 3811, mohm: 5.1 }]);
+});
+test('Protokoll enthält nichts Vertrauliches', () => {
+  assert.equal(p.withoutPrivate('device 12:34:56:78:9A:BC #Charger-9ABC'), 'device … …');
+  assert.equal(p.withoutPrivate('Senden abgelehnt: ' + hex(p.programFrame('B', '1234'))), 'Senden abgelehnt: 0f 07 5f 02 …');
+  const answer = '0f 0c 5f 01 02 00 03 00 0a 0a 00 00 01 7a';
+  assert.equal(p.withoutPrivate(p.loggedAnswer(bytes(answer))), answer);
+  assert.equal(p.loggedAnswer(bytes('0f 14 57 31 30 30')), '0f 14 57 …');
+});
+test('Protokoll nennt beim Start alle Werte, aber keinen Namen', () => {
+  const secret = { ...pack, name: 'Geheim' };
+  assert.equal(p.startValues('B', secret, 'balance'), 'Seite B: Balance-Laden, LiPo 3S, 2200 mAh, Ladestrom 2,2 A, Entladestrom 1,0 A, untere Spannung 3,30 V, obere Spannung 4,20 V');
+  assert.equal(p.startValues('A', { ...secret, cutoffMv: 3500 }, 'discharge'), 'Seite A: Entladen, LiPo 3S, 2200 mAh, Entladestrom 1,0 A, untere Spannung 3,50 V');
+});
 test('Funktion eines laufenden Vorgangs', () => {
   const reply = (type, mode) => [0x0f, 0x0c, 0x5f, 2, 1, type, 3, mode, 10, 10, 3, 26, 1, 0];
   assert.deepEqual(p.parseProgram(reply(0, 3)), { mode: 'storage', type: 'LiPo', cells: 3 });

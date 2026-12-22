@@ -23,9 +23,10 @@ let editing = null;
 let connected = false;
 let busy = false;
 
-function log(text) {
+function log(raw) {
+  const text = withoutPrivate(raw);
   const time = new Date().toLocaleTimeString(locale());
-  $('log').textContent = ($('log').textContent + `${time} ${text}\n`).slice(-6000);
+  $('log').textContent = ($('log').textContent + `${time} ${text}\n`).slice(-12000);
 }
 
 // ---------- Optionen ----------
@@ -162,7 +163,8 @@ async function connect() {
 function onLinkEvent(type, value, extra) {
   if (type === 'data') { onBytes(value.split(' ').map(b => parseInt(b, 16))); return; }
   // Bei Meldungen steht in extra der Wert für {0}.
-  log(type === 'device' ? `${type} ${value} ${extra}` : `${type} ${t(value, extra && t(extra))}`);
+  // Adresse und Name des Ladegeräts gehören nicht ins Protokoll, das man kopieren und weitergeben kann.
+  log(type === 'device' || type === 'ready' ? type : `${type} ${t(value, extra && t(extra))}`);
   if (type === 'device') offerDevice(value, extra);
   if (type === 'state') setLinkText(value, extra);
   if (type === 'scanEnd') {
@@ -188,6 +190,7 @@ function disconnected() {
   connected = false;
   status.A = status.B = null;
   resistances.A = resistances.B = null;
+  measuring?.resolve(null);
   programs.A = programs.B = null;
   codeKnown = false;
   $('connect').disabled = false;
@@ -210,21 +213,18 @@ function offerDevice(address, name) {
 // ---------- Fragen und Antworten: immer nur ein Befehl gleichzeitig ----------
 
 let waiting = null;
-// Laufende Abfragen würden das Protokoll füllen.
-const frequent = frame => frame[2] === COMMAND.STATUS || frame[2] === COMMAND.MEASURE;
+let firmware = ''; // Nicht jedes Ladegerät nennt sie in seiner Antwort.
 let queue = Promise.resolve();
 
-let tracing = false; // Während „Akku messen“ kommt alles ins Protokoll, auch was die App nicht versteht.
-
 function onBytes(bytes) {
-  if (tracing) log(t('empfangen {0}', hex(bytes)));
   for (const frame of reader.push(bytes)) {
-    if (!frequent(frame)) log(t('empfangen {0}', hex(frame)));
+    // Laufende Abfragen würden das Protokoll füllen.
+    if (frame[2] !== COMMAND.STATUS) log(t('empfangen {0}', loggedAnswer(frame)));
+    if (frame[2] === COMMAND.PROGRAM && (frame[10] || frame[11])) firmware = `${frame[10]}.${String(frame[11]).padStart(2, '0')}`;
+    if (frame[2] === COMMAND.MEASURE) { if (measuring && SIDES[measuring.side] === frame[3]) measuring.resolve(frame); continue; }
     // Bestätigungen für Start und Stopp nennen nicht immer die Seite.
     const isAck = frame[2] === COMMAND.START || frame[2] === COMMAND.STOP;
-    // Ob eine Messung zur Seite gehört, zeigen danach die Spannungen (siehe matchesSide).
-    const anySide = isAck || frame[2] === COMMAND.MEASURE;
-    if (waiting && waiting.command === frame[2] && (anySide || waiting.side === frame[3])) waiting.resolve(frame);
+    if (waiting && waiting.command === frame[2] && (isAck || waiting.side === frame[3])) waiting.resolve(frame);
   }
 }
 
@@ -234,12 +234,23 @@ function request(frame) {
     const finish = result => { clearTimeout(timer); waiting = null; resolve(result); };
     const timer = setTimeout(() => finish(null), ANSWER_MS);
     waiting = { command: frame[2], side: frame[3], resolve: finish };
-    // Der Gerätecode gehört nicht ins Protokoll, das man kopieren und weitergeben kann.
-    if (tracing || !frequent(frame)) log(t('gesendet {0}', frame[2] === COMMAND.PROGRAM ? hex(frame.slice(0, 4)) + ' …' : hex(frame)));
+    if (frame[2] !== COMMAND.STATUS) log(t('gesendet {0}', hex(frame)));
     Promise.resolve(link.send(frame)).catch(error => { log(t('Senden: {0}', error.message)); finish(null); });
   }));
   queue = answer.catch(() => {});
   return answer;
+}
+
+/** Sendet einen Befehl, dessen Antwort später kommt. Die nächsten Befehle warten nur kurz. */
+function sendOnly(frame) {
+  const sent = queue.then(async () => {
+    if (!connected) throw new Error(t('Nicht verbunden.'));
+    log(t('gesendet {0}', hex(frame)));
+    await link.send(frame);
+    await wait(300);
+  });
+  queue = sent.catch(() => {});
+  return sent;
 }
 
 // ---------- Gerätecode ----------
@@ -272,6 +283,8 @@ async function readStatus(side) {
   // Läuft die Zeit rückwärts, hat ein neuer Vorgang begonnen.
   if (before && status[side]?.seconds < before.seconds) programs[side] = null;
   remember(side, status[side]);
+  // Ohne Akku gelten die Werte nicht mehr, es könnte danach ein anderer angesteckt werden.
+  if (status[side] && (!status[side].cells.length || status[side].wiring)) resistances[side] = null;
   const job = jobs[side];
   // Kurz nach dem Start meldet das Ladegerät noch „bereit“. Erst danach gilt der Vorgang als beendet.
   if (job && status[side]?.state === STATE.IDLE && Date.now() - job.at > 15000) { delete jobs[side]; save('jobs.v1', jobs); }
@@ -279,45 +292,41 @@ async function readStatus(side) {
   return status[side];
 }
 
-// Je Seite { total, cells, next, seen } in mOhm. next ist der Zeitpunkt der nächsten Abfrage.
+// Zuletzt gemessener Innenwiderstand je Seite { total, cells } in mOhm, bis der Akku abgesteckt wird.
 const resistances = { A: null, B: null };
+const MEASURE_MS = 15000;
+let measuring = null; // { side, resolve } der laufenden Messung.
 
 /** Prüft an den Spannungen, ob eine Messung zum Akku auf dieser Seite gehört. */
 const matchesSide = (cells, side) => cells.length > 0 && cells.length === status[side]?.cells.length
   && cells.every((cell, i) => Math.abs(cell.mv - status[side].cells[i]) <= 100);
 
-/** Liest den Innenwiderstand, den das Ladegerät schon kennt. Die Abfrage startet nichts am Ladegerät. */
-async function readResistance(side) {
-  const now = status[side];
-  const count = now?.cells.length;
-  const old = resistances[side];
-  // Ohne Akku gelten die alten Werte nicht mehr, es könnte danach ein anderer angesteckt werden.
-  if (now && (!count || now.wiring)) { resistances[side] = null; return; }
-  if (!now || busy || !shown('resistance')) return;
-  // Während eines Vorgangs antwortet das Ladegerät nicht. Dann bleiben die Werte von vorher stehen.
-  if (now.state === STATE.WORKING) {
-    if (now.mohm) resistances[side] = { cells: [], ...old, total: now.mohm, next: 0 };
-    return;
+/**
+ * Lässt das Ladegerät den Innenwiderstand messen. Gibt die Zellen zurück oder wirft einen verständlichen Fehler.
+ * Die Antwort kommt erst nach etwa 6 Sekunden. Solange laufen die anderen Abfragen weiter, und es wird nur einmal
+ * gefragt, weil jede neue Abfrage die Messung vermutlich von vorn beginnt.
+ */
+async function measureSide(side) {
+  if (measuring) throw new Error(t('Es läuft schon eine Messung.'));
+  if (status[side]?.state === STATE.WORKING) throw new Error(t('Während eines Vorgangs liefert das Ladegerät keine Messung. Miss bitte davor oder danach.'));
+  try {
+    const answer = await new Promise((resolve, reject) => {
+      measuring = { side, resolve };
+      setTimeout(() => resolve(null), MEASURE_MS);
+      render();
+      sendOnly(measureFrame(side)).catch(reject);
+    });
+    if (!answer) throw new Error(t('Das Ladegerät hat keine Messung geliefert.'));
+    const cells = parseMeasurement(answer);
+    if (!matchesSide(cells, side)) throw new Error(t('Die Messung passt nicht zur Zellenzahl. Bitte den Balancer-Stecker prüfen.'));
+    resistances[side] = { total: totalResistance(answer), cells: cells.map(cell => cell.mohm) };
+    return cells;
+  } finally {
+    measuring = null;
+    render();
   }
-  if (Date.now() < (old?.next || 0)) return;
-  const answer = await request(measureFrame(side));
-  const measured = answer ? parseMeasurement(answer) : [];
-  const valid = matchesSide(measured, side);
-  const cells = measured.map(cell => cell.mohm);
-  const total = valid && totalResistance(answer) || now.mohm;
-  // Spannungen ändern sich dauernd, deshalb nur bei geändertem Widerstand ins Protokoll schreiben.
-  const seen = `${!answer} ${total} ${cells}`;
-  if (seen !== old?.seen) log(t('Widerstand Seite {0}: {1}', side, `${answer ? hex(answer) : t('keine Antwort')} / ${now.mohm ?? 0}`));
-  resistances[side] = {
-    // Fehlt ein Wert, bleibt der letzte dieses Akkus stehen.
-    total: total ?? old?.total ?? null,
-    cells: valid && cells.some(Boolean) ? cells : old?.cells || [],
-    seen,
-    // Ohne Antwort seltener fragen, damit die übrigen Live-Daten nicht stocken.
-    next: Date.now() + (answer ? 5000 : 60000),
-  };
-  render();
 }
+
 
 // Je Seite { mode, type, cells, next } des laufenden Vorgangs, auch wenn er am Ladegerät gestartet wurde.
 const programs = { A: null, B: null };
@@ -370,8 +379,6 @@ async function poll() {
         await checkContact('B');
         await readProgram('A');
         await readProgram('B');
-        await readResistance('A');
-        await readResistance('B');
         $('silent').hidden = !connected || Boolean(status.A || status.B);
       } catch (error) {
         // Weiter abfragen, sonst bliebe eine veraltete Anzeige stehen.
@@ -419,6 +426,7 @@ async function sendStop(side) {
 /** Startet und liest danach zurück, was das Ladegerät wirklich eingestellt hat. Passt es nicht, wird gestoppt. */
 async function startSide(side, battery, mode) {
   if (stopping.has(side)) return t('Der Stopp auf dieser Seite läuft noch. Bitte gleich noch einmal versuchen.');
+  if (measuring) return t('Es läuft schon eine Messung.');
   const blockers = startBlockers(battery, await readStatus(side), mode);
   if (blockers.length) return blockers.join(' ');
   jobs[side] = { name: battery.name, mode, at: Date.now() };
@@ -492,15 +500,21 @@ async function startPicked() {
   const parts = [t(MODES[mode].question, battery.name, side), summary(battery, mode)];
   if (changes.length) parts.push(t('Nur für diesen Vorgang: {0}.', changes.join(', ')));
   if (mode === 'discharge' && !battery.cutoffMv) parts.push(t('Danach ist der Akku leer. Bitte bald wieder laden oder auf Lagerspannung bringen.'));
-  if (tooStrong) parts.push(t('Achtung: {0}', tooStrong));
-  if (spread > 200) parts.push(t('Achtung: Die Zellen liegen {0} mV auseinander.', spread));
+  const warnings = [];
+  if (tooStrong) warnings.push(t('Achtung: {0}', tooStrong));
+  if (spread > 200) warnings.push(t('Achtung: Die Zellen liegen {0} mV auseinander.', spread));
+  parts.push(...warnings);
   parts.push(t('Bitte bleib in der Nähe.'));
   const ok = await ask(parts.join('\n\n'), t('Jetzt starten'));
   if (!ok) return;
+  log(t('Start {0}', startValues(side, battery, mode)));
+  if (changes.length) log(t('Nur für diesen Vorgang: {0}.', changes.join(', ')));
+  for (const warning of warnings) log(t('Trotz Warnung gestartet. {0}', warning));
   busy = true;
   render();
   const problem = await startSide(side, battery, mode);
   busy = false;
+  log(problem || t('Gestartet und geprüft'));
   if (problem) { render(); await ask(problem, ''); } else { liveSide = side; show('home'); }
 }
 
@@ -642,6 +656,7 @@ function renderUse() {
   let blocked = true;
   if (busy) hint = t('Startet und prüft …');
   else if (!connected) hint = t('Zuerst auf der Startseite mit dem Ladegerät verbinden.');
+  else if (measuring) hint = t('Misst, das dauert einige Sekunden …');
   else if (!picked.side) hint = t('Seite wählen.');
   else if (stopping.has(picked.side)) hint = t('Stopp wird noch geprüft …');
   else {
@@ -652,7 +667,7 @@ function renderUse() {
   $('useHint').textContent = hint;
   $('start').disabled = blocked;
   $('start').textContent = !picked.mode || !picked.side ? t('Starten') : t('{0} auf Seite {1}', t(MODES[picked.mode].name), picked.side);
-  $('measure').disabled = busy || status[picked.side]?.cells.length !== current.cells;
+  $('measure').disabled = busy || Boolean(measuring) || status[picked.side]?.cells.length !== current.cells;
 }
 
 function render() {
@@ -712,6 +727,9 @@ function renderLive() {
   $('live').className = 'live ' + liveSide.toLowerCase();
   $('liveStop').hidden = !working;
   $('pick').hidden = working;
+  $('liveMeasure').hidden = !shown('resistance') || !s?.cells.length || working || Boolean(s.wiring);
+  $('liveMeasure').disabled = busy || Boolean(measuring);
+  $('liveMeasure').textContent = measuring?.side === liveSide ? t('Misst, das dauert einige Sekunden …') : t('Widerstand messen');
   $('wiring').textContent = s?.wiring || '';
   $('liveCells').hidden = !shown('cells') || !s?.cells.length || Boolean(s.wiring);
   $('liveChart').hidden = !shown('chart') || !active || traces[liveSide].length < 2;
@@ -734,8 +752,7 @@ function renderLive() {
     values.push([t('Laufzeit'), duration(s.seconds), ''], [t('Menge'), s.capacity, 'mAh'], [t('Energie'), decimal(energy(liveSide, s), 1), 'Wh']);
   }
   const measured = shown('resistance') && s.cells.length && !s.wiring ? resistances[liveSide] : null;
-  // Ohne Messung vor dem Start gibt es während des Vorgangs nichts zu zeigen.
-  if (measured && (measured.total !== null || !working)) values.push([t('Widerstand'), measured.total === null ? t('kein Wert') : decimal(measured.total, 1), measured.total === null ? '' : 'mΩ']);
+  if (measured) values.push([t('Widerstand'), measured.total === null ? t('kein Wert') : decimal(measured.total, 1), measured.total === null ? '' : 'mΩ']);
   if (shown('temperature')) {
     if (s.batteryTemp !== null) values.push([t('Akku'), s.batteryTemp, '°C']);
     if (s.chargerTemp !== null) values.push([t('Ladegerät'), s.chargerTemp, '°C']);
@@ -821,6 +838,7 @@ function pickTime(event) {
 $('charts').onpointerdown = pickTime;
 $('charts').onpointermove = pickTime;
 $('charts').onpointerleave = () => { picking = null; render(); };
+$('liveMeasure').onclick = () => measureSide(liveSide).catch(error => ask(error.message, ''));
 $('liveStop').onclick = () => stopPressed(liveSide, $('liveStop'));
 
 // ---------- Akku Messung ----------
@@ -829,27 +847,14 @@ const measurements = load('messungen.v1', {}); // Je Akku die letzten 20 Messung
 
 async function measure() {
   const battery = current;
-  const side = picked.side;
-  if (status[side]?.state === STATE.WORKING) { await ask(t('Während eines Vorgangs liefert das Ladegerät keine Messung. Miss bitte davor oder danach.'), ''); return; }
-  $('measure').disabled = true;
   try {
-    tracing = true;
-    let answer = null;
-    for (let i = 0; i < 3 && !answer; i++) answer = await request(measureFrame(side));
-    const cells = answer ? parseMeasurement(answer) : [];
-    if (cells.length !== battery.cells || !matchesSide(cells, side)) {
-      await ask(answer ? t('Die Messung passt nicht zur Zellenzahl. Bitte den Balancer-Stecker prüfen.') : t('Das Ladegerät hat keine Messung geliefert.'), '');
-      return;
-    }
+    const cells = await measureSide(picked.side);
+    if (cells.length !== battery.cells) throw new Error(t('Die Messung passt nicht zur Zellenzahl. Bitte den Balancer-Stecker prüfen.'));
     measurements[battery.id] = [{ at: Date.now(), cells }, ...(measurements[battery.id] || [])].slice(0, 20);
     save('messungen.v1', measurements);
-    renderMeasurements();
-    if (cells.every(cell => cell.mohm === null)) await ask(t('Das Ladegerät liefert gerade keinen Innenwiderstand. Lass den Akku angesteckt und miss nach einem Vorgang noch einmal.'), '');
+    if (current) renderMeasurements();
   } catch (error) {
     await ask(error.message, '');
-  } finally {
-    tracing = false;
-    render();
   }
 }
 
@@ -1152,7 +1157,9 @@ $('code').onclick = async () => {
   save('code.v1', code);
   checkCode().catch(error => log(t('Gerätecode: {0}', error.message)));
 };
-$('copyLog').onclick = () => navigator.clipboard.writeText($('log').textContent).catch(error => log(error.message));
+/** Kopfzeile, die auch dann dabei ist, wenn der Anfang des Protokolls schon weggefallen ist. */
+const logHead = () => `Ladewurm ${window.Ladegeraet?.version?.() || t('am PC')}, ${t('Firmware des Ladegeräts: {0}', firmware || t('nicht gemeldet'))}\n`;
+$('copyLog').onclick = () => navigator.clipboard.writeText(logHead() + $('log').textContent).catch(error => log(error.message));
 for (const button of document.querySelectorAll('.back')) button.onclick = appBack;
 
 // ---------- Sprache ----------

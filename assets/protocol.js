@@ -124,6 +124,17 @@ function program(battery, mode) {
   };
 }
 
+/** Alle Werte, die ein Start sendet, für das Protokoll. Der selbst vergebene Name und die Kennung fehlen absichtlich. */
+function startValues(side, battery, mode) {
+  const p = program(battery, mode);
+  const values = [`${t('Seite {0}', side)}: ${t(MODES[mode].name)}`, `${battery.type} ${battery.cells}S`, `${battery.capacity} mAh`];
+  if (p.charge) values.push(`${t('Ladestrom')} ${decimal(p.charge / 10, 1)} A`);
+  if (p.discharge) values.push(`${t('Entladestrom')} ${decimal(p.discharge / 10, 1)} A`);
+  if (p.lower) values.push(`${t('untere Spannung')} ${volts(p.lower)}`);
+  if (p.upper) values.push(`${t('obere Spannung')} ${volts(p.upper)}`);
+  return values.join(', ');
+}
+
 function startFrame(side, battery, mode) {
   if (!Object.hasOwn(SIDES, side) || !Object.hasOwn(MODES, mode)) throw new Error('Seite oder Modus fehlt.');
   const problems = batteryProblems(battery);
@@ -147,7 +158,7 @@ function wiringProblem(slots, { state, volts, cells }) {
   // Laden ohne Balancer-Stecker lässt sich am Ladegerät starten, das ist kein Fehler.
   if (first < 0) return volts > 2.5 && !working ? t('Der Balancer-Stecker fehlt oder hat keinen Kontakt.') : '';
   if (!slots.slice(first, first + cells.length).every(filled)) return t('Zellen unklar erkannt. Bitte den Balancer-Stecker prüfen.');
-  if (first > 0) return t('Der Balancer-Stecker sitzt versetzt. Zieh ihn ab und steck ihn so ein, dass sein Minus am Minus der Buchse sitzt.');
+  if (first > 0) return t('Der Balancer-Stecker sitzt versetzt oder hat schlechten Kontakt. Zieh ihn ab und steck ihn so ein, dass sein Minus am Minus der Buchse sitzt.');
   const sum = cells.reduce((total, mv) => total + mv, 0) / 1000;
   // Unter Last weicht die Gesamtspannung etwas ab, deshalb zählt der Vergleich nur in Ruhe.
   return !working && Math.abs(sum - volts) > sum * 0.1 ? t('Zellen und Gesamtspannung passen nicht zusammen. Bitte beide Stecker prüfen.') : '';
@@ -165,7 +176,6 @@ function parseStatus(f) {
     // Akku-Temperatur nur mit eingestecktem Fühler, sonst liefert das Ladegerät 0.
     batteryTemp: signedByte(f[13]) || null,
     chargerTemp: signedByte(f[14]) || null,
-    mohm: resistance(f, 15), // Ganzer Akku. Je Zelle gibt es den Wert nur über MEASURE.
     cells: slots.filter(filled),
     wiring: '',
     capacity: 0,
@@ -262,6 +272,23 @@ function startBlockers(battery, status, mode) {
 }
 
 const volts = mv => decimal(mv / 1000, 2) + ' V';
+
+// Das Protokoll kann man kopieren und weitergeben, deshalb bleibt Vertrauliches schon beim Schreiben draußen.
+const hexText = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join(' ');
+
+/** Ersetzt Bluetooth-Adresse, Gerätename und den Gerätecode in der Abfrage PROGRAM. */
+function withoutPrivate(text) {
+  return String(text)
+    .replace(/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/gi, '…')
+    .replace(/#?charger-\S+/gi, '…')
+    .replace(/\b(0f 07 5f [0-9a-f]{2})( [0-9a-f]{2})+/gi, '$1 …');
+}
+
+/** Andere Antworten könnten eine Seriennummer enthalten, von ihnen steht nur der Anfang im Protokoll. */
+function loggedAnswer(f) {
+  const harmless = [COMMAND.START, COMMAND.STOP, COMMAND.PROGRAM, COMMAND.MEASURE].includes(f[2]);
+  return harmless ? hexText(f) : hexText(f.slice(0, 3)) + ' …';
+}
 
 /** Setzt Antworten zusammen, die in mehreren Stücken ankommen, und prüft die Prüfsumme. */
 class FrameReader {
@@ -395,5 +422,5 @@ function compareFile(text, existing, newId) {
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
+  module.exports = { startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
 }

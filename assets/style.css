@@ -119,3 +119,4 @@ button.side:not([aria-pressed=true]){background:none}
 #liveStop{background:#c9342a;border-color:#c9342a;color:#fff}
 .switches input{accent-color:var(--main)}
 #linkText{font-size:15px}
+#liveMeasure{width:100%;margin-top:10px}
