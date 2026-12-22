@@ -1,7 +1,7 @@
 {
-  "versionCode": 16,
-  "versionName": "0.16",
-  "notes": "Internal resistance is read before the start and stays visible while a process runs",
-  "notesDe": "Widerstand wird vor dem Start gelesen und bleibt während des Vorgangs sichtbar",
-  "sha256": "8de52afb5346841c002ebe3d34f52f761f4bc6ab15444f492b4ace4af145cd1d"
+  "versionCode": 18,
+  "versionName": "0.18",
+  "notes": "Change values for a single run, see functions started on the charger, and detect a wrongly inserted balance plug",
+  "notesDe": "Werte nur für einen Vorgang ändern, am Ladegerät gestartete Funktionen sehen, falsch sitzenden Balancer-Stecker erkennen",
+  "sha256": "8f97670fc81b08683bf6415a66c93b8001e208c2bdbed9a1ab3814076d813ee8"
 }

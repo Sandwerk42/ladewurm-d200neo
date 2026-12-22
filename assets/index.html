@@ -17,6 +17,7 @@
   <section id="live">
     <p id="liveState" role="status"></p>
     <p id="liveVolts"></p>
+    <p id="wiring" class="bad" role="alert"></p>
     <dl id="liveValues"></dl>
     <button id="liveStop" class="main">Stopp</button>
     <button id="pick" class="main">Akku auswählen</button>
@@ -40,6 +41,7 @@
   <div class="choice" id="sideChoice"></div>
   <h2>Was tun?</h2>
   <div class="choice" id="modeChoice"></div>
+  <details id="run" hidden><summary id="runTitle"></summary><div id="runFields"></div><p>Der gespeicherte Akku bleibt unverändert.</p><button id="runReset">Zurück auf gespeicherte Werte</button></details>
   <p id="useHint" role="status"></p>
   <button id="start" class="main" disabled></button>
   <button id="measure" disabled>Akku messen</button>

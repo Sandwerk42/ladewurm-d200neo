@@ -80,6 +80,60 @@ test('Messung: Spannung und Innenwiderstand je Zelle', () => {
   assert.equal(p.totalResistance([0x0f, 0, 0x58, 1, 0x2f, 0xa4, 0x80, 161, 0]), 16.1);
   assert.deepEqual(p.parseMeasurement(f), [{ mv: 3836, mohm: 3.5 }, { mv: 3836, mohm: 4 }, { mv: 3834, mohm: null }]);
 });
+test('Werte für einen Vorgang ändern den gespeicherten Akku nicht', () => {
+  const saved = { ...pack };
+  const run = p.forOneRun(pack, 'balance', { chargeA: '1,5', chargeMv: '4.1', dischargeA: '0.3' });
+  assert.deepEqual(pack, saved);
+  assert.deepEqual([run.battery.chargeA, run.battery.chargeMv, run.battery.dischargeA], [1.5, 4100, 1]); // Entladestrom gehört nicht zum Laden.
+  assert.deepEqual([run.changes.length, run.problems.length], [2, 0]);
+  const f = p.startFrame('B', run.battery, 'balance');
+  assert.deepEqual([f[7], f[11] * 256 + f[12]], [15, 4100]);
+  const empty = p.forOneRun(pack, 'discharge', { cutoffMv: '3,5', dischargeA: '' });
+  const d = p.startFrame('A', empty.battery, 'discharge');
+  assert.deepEqual([d[8], d[9] * 256 + d[10]], [10, 3500]);
+  assert.deepEqual(p.forOneRun(pack, 'charge', { chargeA: '2,2', chargeMv: '4,20' }).changes, []);
+  assert.equal(p.forOneRun(pack, 'storage', { chargeMv: '4,1' }).battery.chargeMv, undefined);
+});
+test('Werte für einen Vorgang: Grenzen', () => {
+  const wrong = { balance: [['chargeA', '20,1'], ['chargeA', '0'], ['chargeA', 'x'], ['chargeA', '-1'], ['chargeMv', '4,21'], ['chargeMv', '3,9'], ['chargeMv', '4200']], discharge: [['dischargeA', '2,1'], ['cutoffMv', '3,2'], ['cutoffMv', '3,9']] };
+  for (const [mode, list] of Object.entries(wrong)) for (const [field, text] of list) {
+    const run = p.forOneRun(pack, mode, { [field]: text });
+    assert.equal(run.problems.length, 1, field + text);
+    assert.equal(run.battery[field], pack[field]);
+  }
+  assert.throws(() => p.startFrame('A', { ...pack, chargeMv: 4300 }, 'balance'));
+  assert.throws(() => p.startFrame('A', { ...pack, cutoffMv: 3000 }, 'discharge'));
+  const s = p.parseStatus(sideA);
+  assert.match(p.startBlockers({ ...pack, chargeMv: 4000 }, { ...s, cells: [4010, 4005, 4000] }, 'balance')[0], /schon bei 4,00 V/);
+  assert.match(p.startBlockers({ ...pack, cutoffMv: 3800 }, { ...s, cells: [3790, 3805, 3800] }, 'discharge')[0], /schon bei 3,80 V/);
+});
+test('Stecker: versetzt, ohne Kontakt, Hauptstecker lose', () => {
+  const status = (slots, mv = 11490, state = 2) => {
+    const f = [...sideA];
+    f[4] = state; f[9] = mv >> 8; f[10] = mv & 255;
+    [0, 1, 2, 3, 4, 5].forEach(i => { f[17 + i * 2] = (slots[i] || 0) >> 8; f[18 + i * 2] = (slots[i] || 0) & 255; });
+    return p.parseStatus(f);
+  };
+  const good = [3830, 3830, 3830];
+  assert.equal(p.parseStatus(sideA).wiring, '');
+  assert.equal(p.parseStatus(sideB).wiring, '');
+  assert.equal(status(good).wiring, '');
+  assert.match(status([1, 0, 0, ...good]).wiring, /versetzt/); // So lagen die Werte am 2026-12-22 am echten Gerät.
+  assert.match(p.startBlockers(pack, status([1, 0, 0, ...good]))[0], /versetzt/);
+  assert.match(status([3830, 0, 3830, 3830]).wiring, /unklar/);
+  assert.match(status([]).wiring, /keinen Kontakt/);
+  assert.equal(status([], 11490, 1).wiring, '');
+  assert.match(status(good, 500).wiring, /passen nicht/);
+  assert.equal(status(good, 500, 1).wiring, '');
+});
+test('Funktion eines laufenden Vorgangs', () => {
+  const reply = (type, mode) => [0x0f, 0x0c, 0x5f, 2, 1, type, 3, mode, 10, 10, 3, 26, 1, 0];
+  assert.deepEqual(p.parseProgram(reply(0, 3)), { mode: 'storage', type: 'LiPo', cells: 3 });
+  assert.deepEqual(p.parseProgram(reply(3, 2)), { mode: 'discharge', type: 'LiHV', cells: 3 });
+  assert.equal(p.parseProgram(reply(0, 4)).mode, null);
+  assert.equal(p.parseProgram(Array(14).fill(0)).mode, null);
+  assert.deepEqual(p.parseProgram(reply(4, 0)), { mode: null, type: null, cells: 3 });
+});
 test('Rückmeldung wird mit dem Auftrag verglichen', () => {
   const reply = [0x0f, 0x0c, 0x5f, 1, 1, 0, 3, 0, 22, 10, 3, 24, 1, 0];
   assert.ok(p.programMatches(reply, pack, 'balance'));
@@ -107,6 +161,7 @@ test('Akku-Datei: Export lässt sich in beiden Sprachen unverändert zurücklese
     const text = p.toFileText([{ ...pack, geheim: 'x' }, other]);
     setLanguage('de');
     assert.ok(text.includes(line) && !text.includes('geheim'));
+    for (const note of ['# You can change the values.', '# The ID (Kennung) belongs', '# Du kannst die Werte ändern.', '# Die Kennung (ID) gehört']) assert.ok(text.includes(note));
     assert.deepEqual(read(text), { added: [pack, other], changed: [], same: 0, errors: [] });
     assert.deepEqual(read(text.replace(/\n/g, '\r\n'), [pack, { ...other, chargeA: 1 }]), { added: [], changed: [other], same: 1, errors: [] });
   }

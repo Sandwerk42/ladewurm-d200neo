@@ -58,9 +58,54 @@ function batteryProblems(battery) {
   if (!Object.hasOwn(CHEMISTRIES, battery.type)) problems.push(t('Akkutyp fehlt.'));
   if (!Number.isInteger(battery.cells) || !inRange(battery.cells, LIMITS.cells)) problems.push(t('Zellenzahl: 1 bis 6.'));
   if (!inRange(battery.capacity, LIMITS.capacity)) problems.push(t('Kapazität: 50 bis 50000 mAh.'));
+  if (!problems.length) {
+    for (const field of ['chargeMv', 'cutoffMv']) {
+      if (battery[field] !== undefined && !inRange(battery[field], limits(battery.type, field))) problems.push(t('Zielspannung passt nicht zum Akkutyp.'));
+    }
+  }
   if (!inRange(battery.chargeA, LIMITS.chargeA)) problems.push(t('Ladestrom: 0,1 bis 20 A.'));
   if (!inRange(battery.dischargeA, LIMITS.dischargeA)) problems.push(t('Entladestrom: 0,1 bis 2 A.'));
   return problems;
+}
+
+/** Erlaubte Werte. Die Zielspannung lässt sich nur zur schonenden Seite ändern: weniger voll oder weniger leer. */
+function limits(type, field) {
+  const { charge, cutoff, storage } = CHEMISTRIES[type];
+  return { ...LIMITS, chargeMv: [charge - 200, charge], cutoffMv: [cutoff, storage] }[field];
+}
+
+// Was sich vor dem Start nur für einen Vorgang ändern lässt. chargeMv und cutoffMv gibt es im gespeicherten Akku nicht.
+const RUN_FIELDS = {
+  balance: ['chargeA', 'chargeMv'], charge: ['chargeA', 'chargeMv'],
+  storage: ['chargeA', 'dischargeA'], discharge: ['dischargeA', 'cutoffMv'],
+};
+const RUN_LABELS = { chargeA: 'Ladestrom', dischargeA: 'Entladestrom', chargeMv: 'Zielspannung je Zelle', cutoffMv: 'Endspannung je Zelle' };
+
+const isVoltage = field => field === 'chargeMv' || field === 'cutoffMv';
+const runDefault = (battery, field) => field === 'chargeMv' ? CHEMISTRIES[battery.type].charge
+  : field === 'cutoffMv' ? CHEMISTRIES[battery.type].cutoff : battery[field];
+const runText = (field, value) => isVoltage(field) ? volts(value) : decimal(value, 1) + ' A';
+
+/** Akku mit den Eingaben für einen Vorgang, das Original bleibt gleich. Leere Eingaben nehmen den gespeicherten Wert. */
+function forOneRun(battery, mode, inputs) {
+  const run = { ...battery };
+  const changes = [];
+  const problems = [];
+  for (const field of RUN_FIELDS[mode] || []) {
+    const text = (inputs[field] || '').trim().replace(',', '.');
+    if (!text) continue;
+    // Das Ladegerät kennt Schritte von 0,1 A, Spannungen gibt die App in 0,01 V an.
+    const value = !/^\d+(\.\d+)?$/.test(text) ? NaN
+      : isVoltage(field) ? Math.round(Number(text) * 100) * 10 : Math.round(Number(text) * 10) / 10;
+    const [min, max] = limits(battery.type, field);
+    const usual = runDefault(battery, field);
+    if (!(value >= min && value <= max)) problems.push(t('{0}: {1} bis {2}.', t(RUN_LABELS[field]), runText(field, min), runText(field, max)));
+    else if (value !== usual) {
+      run[field] = value;
+      changes.push(t('{0} {1} statt {2}', t(RUN_LABELS[field]), runText(field, value), runText(field, usual)));
+    }
+  }
+  return { battery: run, changes, problems };
 }
 
 function program(battery, mode) {
@@ -74,8 +119,8 @@ function program(battery, mode) {
     // Werte, die eine Funktion nicht kennt, bleiben null.
     charge: discharging ? 0 : Math.round(battery.chargeA * 10),
     discharge: onlyCharging ? 0 : Math.round(battery.dischargeA * 10),
-    lower: onlyCharging ? 0 : mode === 'storage' ? chemistry.storage : chemistry.cutoff,
-    upper: discharging ? 0 : mode === 'storage' ? chemistry.storage : chemistry.charge,
+    lower: onlyCharging ? 0 : mode === 'storage' ? chemistry.storage : battery.cutoffMv ?? chemistry.cutoff,
+    upper: discharging ? 0 : mode === 'storage' ? chemistry.storage : battery.chargeMv ?? chemistry.charge,
   };
 }
 
@@ -92,11 +137,25 @@ function startFrame(side, battery, mode) {
 
 const signedByte = b => (b > 127 ? b - 256 : b);
 
+// Leere Steckplätze liefern nur Rauschen bis etwa 0,1 V.
+const filled = mv => mv > 1000;
+
+/** Was an den Steckern nicht stimmt, sonst leer. Am Hauptstecker allein meldet das Ladegerät nur die Gesamtspannung. */
+function wiringProblem(slots, { state, volts, cells }) {
+  const working = state === STATE.WORKING;
+  const first = slots.findIndex(filled);
+  // Laden ohne Balancer-Stecker lässt sich am Ladegerät starten, das ist kein Fehler.
+  if (first < 0) return volts > 2.5 && !working ? t('Der Balancer-Stecker fehlt oder hat keinen Kontakt.') : '';
+  if (!slots.slice(first, first + cells.length).every(filled)) return t('Zellen unklar erkannt. Bitte den Balancer-Stecker prüfen.');
+  if (first > 0) return t('Der Balancer-Stecker sitzt versetzt. Zieh ihn ab und steck ihn so ein, dass sein Minus am Minus der Buchse sitzt.');
+  const sum = cells.reduce((total, mv) => total + mv, 0) / 1000;
+  // Unter Last weicht die Gesamtspannung etwas ab, deshalb zählt der Vergleich nur in Ruhe.
+  return !working && Math.abs(sum - volts) > sum * 0.1 ? t('Zellen und Gesamtspannung passen nicht zusammen. Bitte beide Stecker prüfen.') : '';
+}
+
 function parseStatus(f) {
   const word = i => f[i] * 256 + f[i + 1];
   const slots = [0, 1, 2, 3, 4, 5].map(i => word(17 + i * 2));
-  // Leere Steckplätze liefern nur Rauschen bis etwa 0,1 V.
-  const count = slots.filter(mv => mv > 1000).length;
   const status = {
     side: f[3] === 1 ? 'A' : 'B',
     state: f[4],
@@ -107,8 +166,8 @@ function parseStatus(f) {
     batteryTemp: signedByte(f[13]) || null,
     chargerTemp: signedByte(f[14]) || null,
     mohm: resistance(f, 15), // Ganzer Akku. Je Zelle gibt es den Wert nur über MEASURE.
-    cells: slots.slice(0, count),
-    cellsValid: slots.slice(0, count).every(mv => mv > 1000),
+    cells: slots.filter(filled),
+    wiring: '',
     capacity: 0,
     error: '',
   };
@@ -118,6 +177,7 @@ function parseStatus(f) {
   } else {
     status.capacity = word(5);
   }
+  status.wiring = wiringProblem(slots, status);
   return status;
 }
 
@@ -161,6 +221,15 @@ function parseMeasurement(f) {
   return cells;
 }
 
+/** Was auf der Seite eingestellt ist. mode ist null, wenn die App die Funktion nicht kennt. */
+function parseProgram(f) {
+  const known = f[6] >= LIMITS.cells[0] && f[6] <= LIMITS.cells[1];
+  const type = known && Object.keys(CHEMISTRIES).find(name => CHEMISTRIES[name].code === f[5]);
+  // Die Nummern der Funktionen gelten nur für Lithium-Akkus.
+  const mode = type && Object.keys(MODES).find(name => MODES[name].code === f[7]);
+  return { mode: mode || null, type: type || null, cells: f[6] };
+}
+
 /** Vergleicht, was das Ladegerät eingestellt hat, mit dem, was gestartet werden sollte. */
 function programMatches(f, battery, mode) {
   const p = program(battery, mode);
@@ -175,17 +244,20 @@ function startBlockers(battery, status, mode) {
   if (![STATE.IDLE, STATE.DONE, STATE.READY].includes(status.state)) {
     return [status.error || t('Die Seite ist nicht bereit: {0}', stateName(status.state))];
   }
+  if (status.wiring) return [status.wiring];
   if (!status.cells.length) return [t('Kein Akku erkannt. Ist der Balancer-Stecker eingesteckt?')];
-  if (!status.cellsValid) return [t('Zellen unklar erkannt. Bitte den Balancer-Stecker prüfen.')];
   const blockers = [];
   if (status.cells.length !== battery.cells) {
     blockers.push(t('Angeschlossen sind {0} Zellen, dieser Akku hat {1}.', status.cells.length, battery.cells));
   }
-  const { min, charge, cutoff } = CHEMISTRIES[battery.type];
+  const { min, charge } = CHEMISTRIES[battery.type];
+  const cutoff = battery.cutoffMv ?? CHEMISTRIES[battery.type].cutoff;
   const lowest = Math.min(...status.cells);
   if (mode === 'discharge' && lowest >= min && lowest <= cutoff) blockers.push(t('Der Akku ist schon bei {0} je Zelle oder darunter.', volts(cutoff)));
   if (lowest < min) blockers.push(t('Mindestens eine Zelle ist unter {0}. Der Akku ist tiefentladen.', volts(min)));
   if (Math.max(...status.cells) > charge + 30) blockers.push(t('Mindestens eine Zelle ist über {0}. Stimmt der Akkutyp?', volts(charge)));
+  const charging = mode === 'balance' || mode === 'charge';
+  if (charging && battery.chargeMv && Math.max(...status.cells) >= battery.chargeMv) blockers.push(t('Der Akku ist schon bei {0} je Zelle oder darüber.', volts(battery.chargeMv)));
   return blockers;
 }
 
@@ -253,8 +325,10 @@ function toFileText(batteries) {
   const written = value => typeof value === 'number' ? (language() === 'de' ? String(value).replace('.', ',') : String(value)) : value;
   const blocks = batteries.map(b => Object.entries(FILE_FIELDS)
     .map(([field, { label, shownUnit = '' }]) => `${t(label)}: ${written(b[field])}${shownUnit}`).join('\n'));
-  const help = ['# Ladewurm', `# ${t('Du kannst die Werte ändern. Jeder Akku beginnt mit der Zeile „Name“.')}`,
-    `# ${t('Die Kennung gehört zum QR-Code. Bei einem neuen Akku lässt du die Zeile weg.')}`];
+  // Die Hinweise stehen in beiden Sprachen, weil die Datei auch weitergegeben wird.
+  const notes = ['Du kannst die Werte ändern. Jeder Akku beginnt mit der Zeile „Name“.',
+    'Die Kennung (ID) gehört zum QR-Code. Bei einem neuen Akku lässt du die Zeile weg.'];
+  const help = ['Ladewurm', ...notes.map(note => ENGLISH[note]), ...notes].map(line => '# ' + line);
   return [help.join('\n'), ...blocks].join('\n\n') + '\n';
 }
 
@@ -321,5 +395,5 @@ function compareFile(text, existing, newId) {
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
+  module.exports = { forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
 }
