@@ -116,6 +116,7 @@
   <button class="back">Zurück</button>
   <h1 id="qrName"></h1>
   <div id="qrImage"></div>
+  <div id="qrSize"></div>
   <div class="row" id="qrActions"><button id="qrPrint">Drucken</button><button id="qrSave">Als Bild speichern</button></div>
   <p>Diesen einen Code auf den Akku kleben. Seite und Laden oder Lagern wählst du nach dem Scannen.</p>
 </main>
@@ -130,6 +131,13 @@
   <button class="back">Zurück</button>
   <h1>QR-Codes drucken</h1>
   <p>Wähle die Akkus aus. „Als Bild speichern“ legt alle ausgewählten Codes in ein gemeinsames Bild.</p>
+  <div id="pickSize">
+    <section id="labelSize" class="card">
+      <div class="runField"><div>Größe<span>10 bis 60 mm, mit weißem Rand</span></div><input id="labelMm" inputmode="numeric" aria-label="Größe in Millimetern"><span>mm</span></div>
+      <div class="switches"><label>Name und Akkudaten darunter<input type="checkbox" id="labelText"></label></div>
+      <p id="labelHint" role="status"></p>
+    </section>
+  </div>
   <button id="pickAll"></button>
   <div class="switches" id="pickList"></div>
   <div class="row" id="pickActions"><button id="pickPrint" class="main"></button><button id="pickSave">Als Bild speichern</button></div>

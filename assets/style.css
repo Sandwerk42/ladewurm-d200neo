@@ -69,8 +69,8 @@ dialog::backdrop{background:#0009}
   body{background:#fff;color:#000}
   main,dialog{display:none!important}
   #labels{display:flex;flex-wrap:wrap;gap:4mm;padding:0}
-  .label{width:32mm;text-align:center;font-size:9pt;line-height:1.2;break-inside:avoid;border:.2mm dashed #999;padding:1mm;overflow-wrap:anywhere}
-  .label svg{width:28mm;height:28mm;display:block;margin:0 auto}
+  .label{width:calc(var(--qr) + 4mm);text-align:center;font-size:var(--font);line-height:1.2;break-inside:avoid;border:.2mm dashed #999;padding:1mm;overflow-wrap:anywhere;box-sizing:border-box}
+  .label svg{width:var(--qr);height:var(--qr);display:block;margin:0 auto}
 }
 #update{width:100%;margin:10px 0 12px}
 #checkUpdate{margin-top:12px}
@@ -153,3 +153,8 @@ button.side:not([aria-pressed=true]){background:none}
 #pickList small{display:block;margin:0;color:var(--soft);font-size:15px;font-weight:400}
 #pickList span{min-width:0;overflow-wrap:anywhere;padding:8px 0}
 #pickActions{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom));background:var(--ground);padding:10px 0}
+#labelSize .runField{grid-template-columns:1fr 52px 4.2em 1.8em 52px}
+@media (max-width:380px){#labelSize .runField{grid-template-columns:52px 1fr 1.8em 52px}}
+#labelSize .switches label{border:0}
+#labelHint{margin:4px 0 0;color:var(--soft);font-size:15px}
+#labelHint:empty{display:none}

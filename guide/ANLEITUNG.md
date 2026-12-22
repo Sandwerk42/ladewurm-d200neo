@@ -43,6 +43,7 @@
 
 - Jeder Akku hat einen QR-Code. Öffne ihn beim Akku über „QR-Code“. Dort kannst du ihn einzeln drucken oder als Bild speichern.
 - Mehrere auf einmal: Tippe unter „Akkus“ auf „QR-Codes drucken“ und wähle die Akkus aus.
+- Für kleine Akkus stellst du die Größe zwischen 10 und 60 mm ein und schaltest den Text darunter ab. Drucke mit 100 Prozent, also ohne „An Seite anpassen“, und mach zuerst einen Probedruck.
 - Kleb den Code auf den Akku. Tippe später auf „Scannen“ und halte die Kamera darauf. Der Akku öffnet sich dann von allein.
 - Im Code stehen nur die Werte des Akkus. Deshalb klappt das auch auf einem anderen Handy mit Ladewurm.
 

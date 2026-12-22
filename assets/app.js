@@ -45,7 +45,7 @@ const DISPLAYS = [
   ['labels', 'QR-Codes drucken und speichern'],
   ['protocol', 'Verbindungsprotokoll'],
 ];
-const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, notes: true, ...load('optionen.v1', {}) };
+const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, notes: true, labelMm: 28, labelText: true, ...load('optionen.v1', {}) };
 const shown = key => !options.hidden.includes(key);
 
 function applyTheme() {
@@ -729,7 +729,7 @@ function stepButton(sign, name, step) {
   let held = false;
   const stop = () => { clearTimeout(timer); timer = 0; };
   const repeat = () => {
-    if (view !== 'use' || document.hidden || !button.isConnected) { stop(); return; }
+    if (!button.offsetParent || document.hidden) { stop(); return; }
     held = true;
     step();
     timer = setTimeout(repeat, REPEAT_MS);
@@ -1296,23 +1296,54 @@ const labelFacts = battery => `${battery.type} ${battery.cells}S ${battery.capac
 function openQr() {
   $('qrName').textContent = current.name;
   $('qrImage').innerHTML = qrSvg(current);
-  $('qrActions').hidden = !shown('labels');
+  $('qrActions').hidden = $('qrSize').hidden = !shown('labels');
+  $('qrSize').append($('labelSize'));
   show('qr');
+  renderLabelSize();
 }
 
+// Breite eines Codes mit seinem weißen Rand in Millimetern. Der Rand gehört dazu, ohne ihn erkennt die Kamera den Code nicht.
+const LABEL_MM = [10, 60];
+const QUIET = 4; // weißer Rand in Kästchen
+const SMALLEST_DOT_MM = 0.35; // Darunter werden Druck und Scannen unsicher.
+const fontMm = () => Math.max(1.7, Math.min(3.2, options.labelMm * 0.114));
+
+function setLabelMm(value) {
+  options.labelMm = Math.min(LABEL_MM[1], Math.max(LABEL_MM[0], Math.round(value) || 28));
+  save('optionen.v1', options);
+  renderLabelSize();
+}
+/** Akkus, um die es auf dem offenen Bildschirm geht. */
+const labelsInView = () => view === 'qr' ? [current] : pickedBatteries();
+
+function renderLabelSize() {
+  $('labelMm').value = options.labelMm;
+  $('labelText').checked = options.labelText;
+  const dots = Math.max(0, ...labelsInView().map(battery => qrOf(battery).getModuleCount() + 2 * QUIET));
+  const small = dots * SMALLEST_DOT_MM > options.labelMm;
+  $('labelHint').textContent = small
+    ? t('Bei dieser Größe lässt sich der Code vielleicht schlecht scannen. Ab etwa {0} mm sollte es gut gehen. Mach zuerst einen Probedruck.', Math.ceil(dots * SMALLEST_DOT_MM)) : '';
+}
+$('labelMm').before(stepButton('−', t('{0} verringern', t('Größe')), () => setLabelMm(options.labelMm - 1)));
+$('labelMm').parentElement.append(stepButton('+', t('{0} erhöhen', t('Größe')), () => setLabelMm(options.labelMm + 1)));
+$('labelMm').onchange = () => setLabelMm(Number($('labelMm').value.replace(',', '.')));
+$('labelText').onchange = () => { options.labelText = $('labelText').checked; save('optionen.v1', options); };
+
 function printLabels(chosen) {
+  $('labels').style.setProperty('--qr', `${options.labelMm}mm`);
+  $('labels').style.setProperty('--font', `${fontMm()}mm`);
   $('labels').replaceChildren(...chosen.map(battery => {
     const label = element('div', '', 'label');
     label.innerHTML = qrSvg(battery);
-    label.append(element('div', battery.name), element('div', labelFacts(battery)));
+    if (options.labelText) label.append(element('div', battery.name), element('div', labelFacts(battery)));
     return label;
   }));
   if (window.Ladegeraet) window.Ladegeraet.print();
   else window.print();
 }
 
-/** Zerlegt einen Namen in höchstens drei Zeilen, die in die Breite passen. Lange Wörter werden getrennt. */
-function wrapName(pen, text, width) {
+/** Zerlegt einen Text in höchstens drei Zeilen, die in die Breite passen. Lange Wörter werden getrennt. */
+function wrapText(pen, text, width) {
   const lines = [''];
   for (const char of text) {
     const line = lines.at(-1) + char;
@@ -1325,43 +1356,76 @@ function wrapName(pen, text, width) {
   return lines;
 }
 
-/** Zeichnet die Aufkleber auf ein Bild mit weißem Grund, höchstens vier nebeneinander. */
+/** Zeichnet die Aufkleber auf ein Bild mit weißem Grund, so breit wie ein A4-Blatt ohne Rand. Gibt das Bild und Pixel je Millimeter zurück. */
 function drawLabels(chosen) {
-  const width = 400;
-  const height = 510;
-  const columns = Math.min(4, chosen.length);
+  const { labelMm, labelText } = options;
+  const font = fontMm();
+  const wide = labelMm + 4;
+  const high = labelMm + 4 + (labelText ? 6 * 1.2 * font : 0);
+  const columns = Math.min(Math.floor(190 / wide), chosen.length);
+  const rows = Math.ceil(chosen.length / columns);
+  // 600 Punkte je Zoll, bei sehr vielen Codes weniger, damit das Handy das Bild noch schafft.
+  const scale = Math.min(600 / 25.4, Math.sqrt(24e6 / (columns * wide * rows * high)), 16000 / (rows * high));
   const canvas = document.createElement('canvas');
-  canvas.width = columns * width;
-  canvas.height = Math.ceil(chosen.length / columns) * height;
+  canvas.width = Math.round(columns * wide * scale);
+  canvas.height = Math.round(rows * high * scale);
   const pen = canvas.getContext('2d');
   pen.fillStyle = '#fff';
   pen.fillRect(0, 0, canvas.width, canvas.height);
   pen.fillStyle = '#000';
   pen.textAlign = 'center';
   chosen.forEach((battery, i) => {
-    const left = i % columns * width;
-    const top = Math.floor(i / columns) * height;
+    const left = i % columns * wide + 2;
+    const top = Math.floor(i / columns) * high + 2;
     const code = qrOf(battery);
     const count = code.getModuleCount();
-    // Ganze Pixel je Kästchen und vier Kästchen weißer Rand, sonst liest die Kamera den Code schlecht.
-    const cell = Math.floor((width - 10) / (count + 8));
-    const start = Math.round((width - cell * count) / 2);
+    const dot = labelMm / (count + 2 * QUIET);
+    const x = column => Math.round((left + (column + QUIET) * dot) * scale);
+    const y = row => Math.round((top + (row + QUIET) * dot) * scale);
     for (let row = 0; row < count; row++) for (let column = 0; column < count; column++) {
-      if (code.isDark(row, column)) pen.fillRect(left + start + column * cell, top + start + row * cell, cell, cell);
+      if (code.isDark(row, column)) pen.fillRect(x(column), y(row), x(column + 1) - x(column), y(row + 1) - y(row));
     }
-    let y = top + 400;
-    pen.font = '700 28px sans-serif';
-    for (const line of wrapName(pen, battery.name, width - 30)) { pen.fillText(line, left + width / 2, y); y += 31; }
-    pen.font = '24px sans-serif';
-    pen.fillText(labelFacts(battery), left + width / 2, y);
+    if (!labelText) return;
+    let line = top + labelMm + font * 0.8;
+    for (const [text, weight] of [[battery.name, 700], [labelFacts(battery), 400]]) {
+      pen.font = `${weight} ${font * scale}px sans-serif`;
+      for (const part of wrapText(pen, text, (labelMm + 2) * scale)) { pen.fillText(part, (left + labelMm / 2) * scale, line * scale); line += 1.2 * font; }
+    }
   });
-  return canvas;
+  return { canvas, scale };
+}
+
+/** Schreibt die echte Größe in ein PNG (Abschnitt pHYs), damit es beim Drucken mit 100 Prozent stimmt. */
+function withSize(png, perMm) {
+  const chunk = new Uint8Array(21);
+  const data = new DataView(chunk.buffer);
+  data.setUint32(0, 9);
+  chunk.set([0x70, 0x48, 0x59, 0x73], 4);
+  data.setUint32(8, Math.round(perMm * 1000));
+  data.setUint32(12, Math.round(perMm * 1000));
+  chunk[16] = 1;
+  let crc = -1;
+  for (const byte of chunk.subarray(4, 17)) {
+    crc ^= byte;
+    for (let k = 0; k < 8; k++) crc = crc & 1 ? crc >>> 1 ^ 0xedb88320 : crc >>> 1;
+  }
+  data.setUint32(17, ~crc >>> 0);
+  const start = 33; // nach Kennung und IHDR
+  const out = new Uint8Array(png.length + chunk.length);
+  out.set(png.subarray(0, start));
+  out.set(chunk, start);
+  out.set(png.subarray(start), start + chunk.length);
+  return out;
 }
 
 function saveLabels(chosen) {
   const single = chosen.length === 1 && chosen[0].name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim();
   const name = `Ladewurm ${single || 'QR'}.png`;
-  const url = drawLabels(chosen).toDataURL('image/png');
+  const { canvas, scale } = drawLabels(chosen);
+  const png = withSize(Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), c => c.charCodeAt(0)), scale);
+  let binary = '';
+  for (let i = 0; i < png.length; i += 32768) binary += String.fromCharCode(...png.subarray(i, i + 32768));
+  const url = 'data:image/png;base64,' + btoa(binary);
   if (window.Ladegeraet) { window.Ladegeraet.saveImage(name, url.split(',')[1]); return; }
   const link = document.createElement('a');
   link.href = url;
@@ -1385,13 +1449,15 @@ function openPick() {
     row.append(name, box);
     return row;
   }));
-  renderPick();
+  $('pickSize').append($('labelSize'));
   show('labelPick');
+  renderPick();
 }
 function renderPick() {
   $('pickAll').textContent = picks.size === batteries.length ? t('Auswahl aufheben') : t('Alle auswählen');
   $('pickPrint').disabled = $('pickSave').disabled = !picks.size;
   $('pickPrint').textContent = picks.size ? t('Drucken ({0})', picks.size) : t('Drucken');
+  renderLabelSize();
 }
 $('pickAll').onclick = () => {
   const all = picks.size < batteries.length;

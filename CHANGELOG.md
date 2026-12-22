@@ -4,9 +4,9 @@
 
 The app shows a short note for each update. This page lists all public versions, newest first.
 
-## 0.23 (2026-12-22)
+## 0.24 (2026-12-22)
 
-- Print single or selected QR codes, or save them as an image.
+- Print single or selected QR codes, or save them as an image. The size can be set from 10 to 60 mm, and the text below can be turned off.
 - Battery list: press and hold a battery and drag it to change the order. Export and import keep the order.
 - New illustrated guide with a data sheet for battery types and charger. In the app under Options, also without internet, and as PDF on the project page.
 - Swipe a battery sideways to show the delete button. You can undo it for a few seconds. A battery that is in use cannot be deleted.
@@ -17,7 +17,7 @@ The app shows a short note for each update. This page lists all public versions,
 - Current and target voltage for the next start are now directly above the start button, with minus and plus. They apply to that run only.
 - The app shows an approximate charge level in percent. It is estimated from the cell voltage, because the charger does not send one. There is no estimate for LiHV.
 
-There were no public versions 0.20 to 0.22.
+There were no public versions 0.20 to 0.23.
 
 ## 0.19 (2026-12-22)
 
@@ -63,9 +63,9 @@ There was no public version 0.17.
 
 Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlichen Versionen, die neueste zuerst.
 
-### 0.23 (22.12.2026)
+### 0.24 (22.12.2026)
 
-- QR-Codes einzeln oder ausgewählt drucken oder als Bild speichern.
+- QR-Codes einzeln oder ausgewählt drucken oder als Bild speichern. Die Größe lässt sich von 10 bis 60 mm einstellen, der Text darunter abschalten.
 - Akkuliste: Akku festhalten und ziehen ändert die Reihenfolge. Export und Import behalten sie bei.
 - Neue bebilderte Anleitung mit Datenblatt zu Akkutypen und Ladegerät. In der App unter Optionen, auch ohne Internet, und als PDF auf der Projektseite.
 - Akku zur Seite wischen zeigt die Löschtaste. Das Löschen lässt sich ein paar Sekunden lang rückgängig machen. Ein Akku mit laufendem Vorgang lässt sich nicht löschen.
@@ -76,7 +76,7 @@ Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlic
 - Strom und Zielspannung für den nächsten Start stehen jetzt direkt über dem Startknopf, mit Minus und Plus. Sie gelten nur für diesen Vorgang.
 - Die App zeigt den ungefähren Ladestand in Prozent. Er ist aus der Zellspannung geschätzt, denn das Ladegerät schickt keinen. Für LiHV gibt es keine Schätzung.
 
-Öffentliche Versionen 0.20 bis 0.22 gab es nicht.
+Öffentliche Versionen 0.20 bis 0.23 gab es nicht.
 
 ### 0.19 (22.12.2026)
 
