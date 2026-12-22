@@ -19,6 +19,8 @@ This app is still being tested. Tested with: **SkyRC D200neo, model 100196, hard
 | Storage on side B, start | yes |
 | Discharge | not yet |
 | NiMH, NiCd and Pb | not yet |
+| Phone notifications, time left and charge level | not yet |
+| Sorting and deleting batteries, printing and saving QR codes | not yet on a real phone |
 | Resistance measurement on side A | yes |
 | Complete charge, then storage, on side A and B | yes |
 
@@ -61,6 +63,8 @@ Die App wird noch getestet, und zwar mit: **SkyRC D200neo, Modell 100196, Hardwa
 | Lagern auf Seite B, Start | ja |
 | Entladen | noch nicht |
 | NiMH, NiCd und Pb | noch nicht |
+| Meldung aufs Handy, Restzeit und Ladestand | noch nicht |
+| Akkus sortieren und löschen, QR-Codes drucken und speichern | noch nicht auf einem echten Handy |
 | Widerstand messen auf Seite A | ja |
 | Vollständig laden, danach lagern, auf Seite A und B | ja |
 
