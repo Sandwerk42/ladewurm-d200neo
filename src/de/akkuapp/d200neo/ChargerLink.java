@@ -145,6 +145,17 @@ class ChargerLink {
         tryConnect();
     }
 
+    /** Verbindet nach einem Abbruch wieder mit demselben Ladegerät. */
+    void reconnect() {
+        close();
+        if (device == null) {
+            listener.onLinkEvent("error", "Nicht verbunden", "");
+            return;
+        }
+        attempt = 0;
+        tryConnect();
+    }
+
     private void tryConnect() {
         attempt++;
         listener.onLinkEvent("state", "Verbinde, Versuch {0} …", "" + attempt);
@@ -313,6 +324,13 @@ class ChargerLink {
             });
         }
     };
+
+    static byte[] bytes(String hex) {
+        String[] parts = hex.split(" ");
+        byte[] bytes = new byte[parts.length];
+        for (int i = 0; i < parts.length; i++) bytes[i] = (byte) Integer.parseInt(parts[i], 16);
+        return bytes;
+    }
 
     private static String hex(byte[] bytes) {
         StringBuilder text = new StringBuilder();

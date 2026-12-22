@@ -35,6 +35,8 @@ const LANGUAGES = [['en', 'English'], ['de', 'Deutsch']];
 const THEMES = [['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']];
 const DISPLAYS = [
   ['cells', 'Zellspannungen'],
+  ['left', 'Restzeit (geschätzt)'],
+  ['level', 'Ladestand (geschätzt)'],
   ['resistance', 'Innenwiderstand'],
   ['power', 'Leistung in Watt'],
   ['temperature', 'Temperatur'],
@@ -43,7 +45,7 @@ const DISPLAYS = [
   ['labels', 'Aufkleber drucken'],
   ['protocol', 'Verbindungsprotokoll'],
 ];
-const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, ...load('optionen.v1', {}) };
+const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, notes: true, ...load('optionen.v1', {}) };
 const shown = key => !options.hidden.includes(key);
 
 function applyTheme() {
@@ -91,6 +93,72 @@ function optionButton(key, value, title, apply) {
   return button;
 }
 
+// ---------- Meldungen aufs Handy ----------
+
+const canNotify = Boolean(window.Ladegeraet?.setNotes);
+
+/** Gibt der Android-App alle Texte der Meldungen, weil sie auch ohne diese Seite melden muss. */
+function sendNoteTexts() {
+  if (!canNotify) return;
+  window.Ladegeraet.setNotes(JSON.stringify({
+    on: options.notes,
+    language: language(),
+    runChannel: t('Laufender Vorgang'),
+    resultChannel: t('Fertig, Fehler und Verbindung'),
+    running: t('Ladewurm überwacht'),
+    searching: t('Verbindung unterbrochen, Ladewurm sucht'),
+    side: t('Seite {0}'),
+    finish: t('fertig etwa {0}'),
+    done: t('Fertig: {0}'),
+    amount: t('{0} mAh in {1} h'),
+    error: t('Fehler: {0}'),
+    errorCode: t('Fehlercode {0}'),
+    ended: t('Beendet: {0}'),
+    endedText: t('Das Ladegerät hat aufgehört, aber nicht „fertig“ gemeldet. Bitte dort nachsehen.'),
+    stopped: t('Gestoppt: {0}'),
+    look: t('Bitte am Ladegerät nachsehen.'),
+    lost: t('Verbindung zum Ladegerät verloren'),
+    lostText: t('Der Vorgang läuft dort vermutlich weiter. Ob er fertig wird, sieht die App gerade nicht. Bitte nachsehen.'),
+    killed: t('Überwachung unterbrochen'),
+    killedText: t('Android hat Ladewurm beendet, deshalb kommt keine Meldung mehr. Öffne die App und sieh am Ladegerät nach.'),
+    errors: Object.fromEntries(Object.entries(ERRORS).map(([code, text]) => [code, t(text)])),
+  }));
+}
+
+const sharedInfo = { A: '', B: '' };
+
+/** Name und geschätztes Ende für die Meldung. Schickt sie nur, wenn sich etwas deutlich ändert. */
+function shareRunInfo(side) {
+  const s = status[side];
+  if (!canNotify || !s) return;
+  if (s.state !== STATE.WORKING) { sharedInfo[side] = ''; return; }
+  const running = programs[side];
+  const name = jobs[side]?.name || (running?.type ? `${running.type} ${running.cells}S` : '');
+  const mode = jobs[side]?.mode || running?.mode;
+  const label = [name, mode && t(MODES[mode].name)].filter(Boolean).join(' · ');
+  const left = timeLeft(side);
+  const step = 5 * 60000;
+  const finish = left === null ? 0 : Math.round((Date.now() + left * 1000) / step) * step;
+  if (sharedInfo[side] === label + finish) return;
+  sharedInfo[side] = label + finish;
+  window.Ladegeraet.setRunInfo(side, label, String(finish));
+}
+
+/** Android ruft das auch auf, wenn man aus den Einstellungen zurückkommt. */
+function renderNotes() {
+  $('notes').hidden = !canNotify;
+  if (!canNotify) return;
+  const allowed = window.Ladegeraet.notesAllowed();
+  const free = window.Ladegeraet.batteryFree();
+  $('notesText').textContent = !options.notes ? ''
+    : allowed ? t('Ladewurm meldet sich, wenn ein Vorgang fertig ist, ein Fehler auftritt oder die Verbindung länger als eine Minute fehlt.')
+      : t('Android erlaubt Ladewurm noch keine Meldungen. Beim ersten Start fragt Android danach, oder du erlaubst sie hier.');
+  $('notesAllow').hidden = !options.notes || allowed;
+  $('batteryText').hidden = $('batteryFree').hidden = !options.notes || free;
+}
+$('notesAllow').onclick = () => window.Ladegeraet.openSettings('notes');
+$('batteryFree').onclick = () => window.Ladegeraet.openSettings('app');
+
 function openOptions() {
   $('languageChoice').replaceChildren(...LANGUAGES.map(([value, title]) => optionButton('language', value, title, applyLanguage)));
   $('themeChoice').replaceChildren(...THEMES.map(([value, title]) => optionButton('theme', value, t(title), applyTheme)));
@@ -103,6 +171,14 @@ function openOptions() {
   box.onchange = () => { options.autoUpdate = box.checked; save('optionen.v1', options); };
   auto.append(box);
   $('updateSwitch').replaceChildren(auto);
+  const notes = element('label', t('Meldung aufs Handy'));
+  const notesBox = document.createElement('input');
+  notesBox.type = 'checkbox';
+  notesBox.checked = options.notes;
+  notesBox.onchange = () => { options.notes = notesBox.checked; save('optionen.v1', options); sendNoteTexts(); renderNotes(); };
+  notes.append(notesBox);
+  $('notesSwitch').replaceChildren(notes);
+  renderNotes();
   $('optionsHint').textContent = '';
   if (view !== 'options') show('options');
   return true;
@@ -283,6 +359,7 @@ async function readStatus(side) {
   // Läuft die Zeit rückwärts, hat ein neuer Vorgang begonnen.
   if (before && status[side]?.seconds < before.seconds) programs[side] = null;
   remember(side, status[side]);
+  shareRunInfo(side);
   // Ohne Akku gelten die Werte nicht mehr, es könnte danach ein anderer angesteckt werden.
   if (status[side] && (!status[side].cells.length || status[side].wiring)) resistances[side] = null;
   const job = jobs[side];
@@ -427,9 +504,10 @@ async function sendStop(side) {
 async function startSide(side, battery, mode) {
   if (stopping.has(side)) return t('Der Stopp auf dieser Seite läuft noch. Bitte gleich noch einmal versuchen.');
   if (measuring) return t('Es läuft schon eine Messung.');
-  const blockers = startBlockers(battery, await readStatus(side), mode);
+  const before = await readStatus(side);
+  const blockers = startBlockers(battery, before, mode);
   if (blockers.length) return blockers.join(' ');
-  jobs[side] = { name: battery.name, mode, at: Date.now() };
+  jobs[side] = { name: battery.name, mode, type: battery.type, plan: runPlan(battery, mode, before.cells), at: Date.now() };
   save('jobs.v1', jobs);
   let problem = '';
   try {
@@ -483,7 +561,7 @@ $('askNo').onclick = () => $('ask').close('');
 function summary(battery, mode) {
   const chemistry = CHEMISTRIES[battery.type];
   const pack = `${battery.type} ${battery.cells}S`;
-  const charge = decimal(battery.chargeA, 1);
+  const charge = decimal(chargeCurrent(battery, mode), 1);
   const discharge = decimal(battery.dischargeA, 1);
   if (mode === 'discharge') return t('{0}, entlädt mit {1} A bis {2} je Zelle', pack, discharge, volts(battery.cutoffMv ?? chemistry.cutoff));
   if (mode === 'storage') return t('{0}, lädt mit {1} A oder entlädt mit {2} A, Ziel {3} je Zelle', pack, charge, discharge, volts(chemistry.storage));
@@ -615,29 +693,69 @@ function buildChoices() {
 let runInputs = {}; // Eingaben nur für den nächsten Vorgang, je Feld als Text.
 const oneRun = () => forOneRun(current, picked.mode, runInputs);
 
+const HOLD_MS = 450;
+const REPEAT_MS = 90;
+
+/** Minus oder Plus. Beim Festhalten läuft der Wert weiter, bis der Finger loslässt oder die Seite wechselt. */
+function stepButton(sign, name, step) {
+  const button = element('button', sign);
+  button.type = 'button';
+  button.setAttribute('aria-label', name);
+  let timer = 0;
+  let held = false;
+  const stop = () => { clearTimeout(timer); timer = 0; };
+  const repeat = () => {
+    if (view !== 'use' || document.hidden || !button.isConnected) { stop(); return; }
+    held = true;
+    step();
+    timer = setTimeout(repeat, REPEAT_MS);
+  };
+  button.onpointerdown = event => { if (event.button) return; stop(); held = false; timer = setTimeout(repeat, HOLD_MS); };
+  button.onpointerup = button.onpointerleave = button.onpointercancel = stop;
+  button.oncontextmenu = event => event.preventDefault();
+  // Nach dem Festhalten folgt noch ein Klick, der nicht mehr zählen darf.
+  button.onclick = () => { if (!held) step(); held = false; };
+  return button;
+}
+
 /** Baut die Felder neu. Nur bei anderem Akku oder anderer Funktion, sonst ginge beim Tippen der Cursor verloren. */
 function buildRunFields() {
   $('runFields').replaceChildren(...(RUN_FIELDS[picked.mode] || []).map(field => {
-    const factor = isVoltage(field) ? 1000 : 1;
-    const digits = factor === 1000 ? 2 : 1;
-    const range = limits(current.type, field).map(value => decimal(value / factor, digits));
-    const label = element('label', t('{0} ({1}, {2} bis {3})', t(RUN_LABELS[field]), factor === 1000 ? 'V' : 'A', ...range));
+    const [factor, digits, unit] = isVoltage(field) ? [1000, 2, 'V'] : [1, 1, 'A'];
+    const name = t(RUN_LABELS[field]);
+    const [min, max] = limits(current.type, field).map(value => value / factor);
+    const usual = runDefault(current, field) / factor;
     const input = document.createElement('input');
     input.inputMode = 'decimal';
     input.dataset.field = field;
-    input.value = runInputs[field] ?? decimal(runDefault(current, field) / factor, digits);
+    input.setAttribute('aria-label', `${name} (${unit})`);
+    input.value = runInputs[field] ?? decimal(usual, digits);
     input.oninput = () => { runInputs[field] = input.value; render(); };
-    label.append(input);
-    return label;
+    const step = direction => {
+      const typedValue = Number(input.value.trim().replace(',', '.') || NaN);
+      const from = Number.isFinite(typedValue) ? typedValue : usual;
+      input.value = runInputs[field] = decimal(Math.min(max, Math.max(min, from + direction * 10 ** -digits)), digits);
+      render();
+    };
+    const line = element('div', '', 'runField');
+    const title = element('div', name);
+    title.append(element('span', t('{0} bis {1}', decimal(min, digits), `${decimal(max, digits)} ${unit}`)));
+    line.append(title, stepButton('−', t('{0} verringern', name), () => step(-1)), input, element('span', unit), stepButton('+', t('{0} erhöhen', name), () => step(1)));
+    return line;
   }));
 }
 $('runReset').onclick = () => { runInputs = {}; buildRunFields(); render(); };
+
+/** Zellen, Spannung und geschätzter Ladestand einer Seite für den gewählten Akku. */
+function sideFacts(s) {
+  const level = shown('level') && s.cells.length === current.cells ? chargeLevel(current.type, s) : null;
+  return [`${s.cells.length}S`, `${decimal(s.volts, 2)} V`, ...(level === null ? [] : [`≈ ${level} %`])].join(', ');
+}
 
 function renderUse() {
   if (!current) return;
   const run = oneRun();
   $('run').hidden = !picked.mode;
-  $('runTitle').textContent = run.changes.length ? t('Nur für diesen Vorgang geändert') : t('Werte nur für diesen Vorgang ändern');
   $('run').classList.toggle('changed', run.changes.length > 0);
   $('runReset').hidden = !run.changes.length && !run.problems.length;
   $('useName').textContent = current.name;
@@ -645,7 +763,7 @@ function renderUse() {
   for (const button of $('sideChoice').children) {
     const s = status[button.dataset.value];
     button.setAttribute('aria-pressed', button.dataset.value === picked.side);
-    button.lastChild.textContent = !s ? t('keine Daten') : s.state === STATE.WORKING ? t('läuft') : s.wiring ? t('Stecker prüfen') : s.cells.length ? `${s.cells.length}S, ${decimal(s.volts, 2)} V` : t('leer');
+    button.lastChild.textContent = !s ? t('keine Daten') : s.state === STATE.WORKING ? t('läuft') : s.wiring ? t('Stecker prüfen') : s.cells.length ? sideFacts(s) : t('leer');
   }
   for (const button of $('modeChoice').children) {
     button.hidden = !shown(button.dataset.value);
@@ -688,7 +806,6 @@ function openBattery(battery) {
   const modes = Object.keys(MODES).filter(shown);
   picked = { side: fitting.length === 1 ? fitting[0] : '', mode: modes.length === 1 ? modes[0] : '' };
   runInputs = {};
-  $('run').open = false;
   buildRunFields();
   show('use');
 }
@@ -716,6 +833,10 @@ function remember(side, s) {
   if (traces[side].length > 1500) traces[side] = traces[side].filter((_, i) => i % 2 === 0);
   save('verlauf.v1', traces);
 }
+
+/** Geschätzte Restzeit in Sekunden. Nur für Vorgänge aus der App, sonst fehlen Kapazität und Ladestand vor dem Start. */
+const timeLeft = side => jobs[side] && status[side]?.state === STATE.WORKING
+  ? secondsLeft(jobs[side].plan, jobs[side].mode, status[side], traces[side]) : null;
 
 const energy = (side, s) => wattHours([...traces[side].filter(point => point[0] < s.seconds), [s.seconds, s.volts, s.amps, s.capacity]]);
 
@@ -751,6 +872,11 @@ function renderLive() {
     if (shown('power')) values.push([t('Leistung'), decimal(s.volts * s.amps, 1), 'W']);
     values.push([t('Laufzeit'), duration(s.seconds), ''], [t('Menge'), s.capacity, 'mAh'], [t('Energie'), decimal(energy(liveSide, s), 1), 'Wh']);
   }
+  // Ohne laufenden Vorgang ist der Akkutyp nicht bekannt, dann steht der Ladestand nur beim gewählten Akku.
+  const level = shown('level') && active ? chargeLevel(job?.type || running?.type, s) : null;
+  if (level !== null) values.push([t('Ladestand'), `≈ ${level}`, '%']);
+  const left = shown('left') && working ? timeLeft(liveSide) : null;
+  if (left !== null) { const [time, unit] = roughTime(left); values.push([t('Restzeit'), `≈ ${time}`, unit]); }
   const measured = shown('resistance') && s.cells.length && !s.wiring ? resistances[liveSide] : null;
   if (measured) values.push([t('Widerstand'), measured.total === null ? t('kein Wert') : decimal(measured.total, 1), measured.total === null ? '' : 'mΩ']);
   if (shown('temperature')) {
@@ -898,6 +1024,7 @@ function openForm(battery) {
   $('fCapacity').value = b.capacity;
   $('fCharge').value = typed(b.chargeA);
   $('fDischarge').value = typed(b.dischargeA);
+  $('fStorage').value = b.storageA === undefined ? '' : typed(b.storageA);
   $('formError').textContent = '';
   $('remove').hidden = !battery;
   chargeTyped = dischargeTyped = Boolean(battery);
@@ -931,6 +1058,7 @@ $('batteryForm').onsubmit = event => {
     name: $('fName').value.trim(), type: $('fType').value, cells: Number($('fCells').value),
     capacity: number('fCapacity'), chargeA: number('fCharge'), dischargeA: number('fDischarge'),
   };
+  if ($('fStorage').value.trim()) battery.storageA = number('fStorage');
   const problems = batteryProblems(battery);
   $('formError').textContent = problems.join(' ');
   if (problems.length) return;
@@ -1068,7 +1196,12 @@ function onFile(type, value) {
 async function importBatteries(text) {
   const found = compareFile(text, batteries, newId);
   if (!found) { await ask(t('In dieser Datei stehen keine Akkus.'), ''); return; }
-  const describe = b => [`${b.name}: ${facts(b)}, ${t('Entladen {0} A', decimal(b.dischargeA, 1))}`, currentWarning(b, 'balance')].filter(Boolean).join('\n');
+  const describe = b => {
+    const values = [facts(b), t('Entladen {0} A', decimal(b.dischargeA, 1))];
+    if (b.storageA !== undefined) values.push(t('Lagern {0} A', decimal(b.storageA, 1)));
+    const warnings = new Set([currentWarning(b, 'balance'), currentWarning(b, 'storage')]);
+    return [`${b.name}: ${values.join(', ')}`, ...warnings].filter(Boolean).join('\n');
+  };
   const notes = [];
   if (found.same) notes.push(t('Unverändert: {0}', found.same));
   if (found.errors.length) notes.push([t('Fehler, diese Akkus werden ausgelassen:'), ...found.errors].join('\n'));
@@ -1174,6 +1307,7 @@ function applyLanguage() {
   buildChoices();
   renderBatteries();
   renderUpdate();
+  sendNoteTexts();
   render();
 }
 

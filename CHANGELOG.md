@@ -4,6 +4,14 @@
 
 The app shows a short note for each update. This page lists all public versions, newest first.
 
+## 0.20 (2026-12-22)
+
+- Notification on the phone when a run finishes, an error occurs or the connection is lost for more than a minute, also with the screen off. After a lost connection the app keeps trying for an hour. Can be turned off in the options.
+- Estimated time left for runs started from the app.
+- A battery can have its own charge current for storage. If you leave it empty, the normal charge current is used.
+- Current and target voltage for the next start are now directly above the start button, with minus and plus. They apply to that run only.
+- The app shows an approximate charge level in percent. It is estimated from the cell voltage, because the charger does not send one. There is no estimate for LiHV.
+
 ## 0.19 (2026-12-22)
 
 - Resistance: the new button "Measure resistance" on the Charge page shows the total and each cell. The charger needs about 6 seconds for it. The values stay visible until you unplug the battery.
@@ -47,6 +55,14 @@ There was no public version 0.17.
 ## Deutsch
 
 Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlichen Versionen, die neueste zuerst.
+
+### 0.20 (22.12.2026)
+
+- Meldung aufs Handy, wenn ein Vorgang fertig ist, ein Fehler auftritt oder die Verbindung länger als eine Minute fehlt, auch bei dunklem Bildschirm. Nach einem Abbruch versucht die App eine Stunde lang, sich wieder zu verbinden. In den Optionen abschaltbar.
+- Geschätzte Restzeit für Vorgänge, die aus der App gestartet wurden.
+- Ein Akku kann einen eigenen Ladestrom fürs Lagern haben. Bleibt das Feld leer, gilt der normale Ladestrom.
+- Strom und Zielspannung für den nächsten Start stehen jetzt direkt über dem Startknopf, mit Minus und Plus. Sie gelten nur für diesen Vorgang.
+- Die App zeigt den ungefähren Ladestand in Prozent. Er ist aus der Zellspannung geschätzt, denn das Ladegerät schickt keinen. Für LiHV gibt es keine Schätzung.
 
 ### 0.19 (22.12.2026)
 

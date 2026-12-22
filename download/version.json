@@ -1,7 +1,7 @@
 {
-  "versionCode": 19,
-  "versionName": "0.19",
-  "notes": "Measuring resistance works, and the connection log no longer contains private data",
-  "notesDe": "Widerstand messen funktioniert, und das Protokoll enthält keine vertraulichen Daten mehr",
-  "sha256": "9eed6a42281bf0facdba319de05a9a31e08a80f4d2bd535e13bd75a4ea160b99"
+  "versionCode": 20,
+  "versionName": "0.20",
+  "notes": "Notification when a run finishes, time left, plus and minus before the start, storage current per battery",
+  "notesDe": "Meldung aufs Handy, Restzeit, Plus und Minus vor dem Start, eigener Strom fürs Lagern",
+  "sha256": "745c66fbf1b1690add25e12fbfb75eabebdaa8176cf3afb6cecdd979680d4311"
 }

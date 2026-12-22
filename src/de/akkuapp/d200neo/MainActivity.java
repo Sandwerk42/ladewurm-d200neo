@@ -9,8 +9,10 @@ import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -29,18 +31,20 @@ import java.io.OutputStream;
 import org.json.JSONObject;
 
 /** Zeigt die Oberfläche aus assets/index.html und verbindet sie mit Bluetooth. */
-public class MainActivity extends Activity implements ChargerLink.Listener, Updater.Listener {
+public class MainActivity extends Activity implements Charger.Page, Updater.Listener {
     private static final int BLUETOOTH_REQUEST = 1;
     private static final int CAMERA_REQUEST = 2;
     private static final int SAVE_REQUEST = 3;
     private static final int OPEN_REQUEST = 4;
+    private static final int NOTES_REQUEST = 5;
     private static final int MAX_FILE_BYTES = 500000;
     // Eigene https-Adresse für die mitgelieferten Dateien, weil die Kamera eine sichere Seite verlangt.
     // Nie ändern: Daran hängen die gespeicherten Akkus.
     private static final String HOST = "akku-app.androidplatform.net";
 
     private WebView web;
-    private ChargerLink link;
+    private Charger charger;
+    private boolean askedForNotes;
     private Updater updater;
     private PermissionRequest cameraRequest;
     private String fileToSave = "";
@@ -48,7 +52,7 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        link = new ChargerLink(this, this);
+        charger = Charger.get(this);
         updater = new Updater(this, this);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -61,6 +65,20 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
         web.loadUrl("https://" + HOST + "/index.html");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(web);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        charger.attach(this);
+        // In den Einstellungen könnte sich geändert haben, ob Meldungen erlaubt sind.
+        web.evaluateJavascript("window.renderNotes && renderNotes()", null);
+    }
+
+    @Override
+    protected void onStop() {
+        charger.hidden();
+        super.onStop();
     }
 
     @Override
@@ -91,7 +109,7 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
 
     @Override
     protected void onDestroy() {
-        link.close();
+        charger.detach(this);
         updater.close();
         web.destroy();
         super.onDestroy();
@@ -100,6 +118,15 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
     @Override
     public void onLinkEvent(String type, String value, String extra) {
         callPage("onLinkEvent", type, value, extra);
+    }
+
+    /** Fragt erst, wenn die Meldung gebraucht wird, und nur einmal je Programmstart. */
+    @Override
+    public void onRunStarted() {
+        if (Build.VERSION.SDK_INT < 33 || askedForNotes) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        askedForNotes = true;
+        requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTES_REQUEST);
     }
 
     @Override
@@ -193,7 +220,7 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
             return;
         }
         if (request != BLUETOOTH_REQUEST) return;
-        if (hasPermissions()) link.scan();
+        if (hasPermissions()) charger.scan();
         else onLinkEvent("error", "Ohne die Bluetooth-Erlaubnis kann die App das Ladegerät nicht finden.", "");
     }
 
@@ -251,7 +278,7 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (hasPermissions()) link.scan();
+                    if (hasPermissions()) charger.scan();
                     else requestPermissions(neededPermissions(), BLUETOOTH_REQUEST);
                 }
             });
@@ -287,22 +314,62 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    link.connect(address, name);
+                    charger.connect(address, name);
                 }
             });
         }
 
         @JavascriptInterface
         public void send(String hex) {
-            String[] parts = hex.split(" ");
-            final byte[] frame = new byte[parts.length];
-            for (int i = 0; i < parts.length; i++) frame[i] = (byte) Integer.parseInt(parts[i], 16);
+            final byte[] frame = ChargerLink.bytes(hex);
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    link.send(frame);
+                    charger.send(frame);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void setNotes(final String texts) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    charger.setTexts(texts);
+                }
+            });
+        }
+
+        /** finish ist die geschätzte Uhrzeit in Millisekunden oder 0. Als Text, weil JavaScript nur Kommazahlen kennt. */
+        @JavascriptInterface
+        public void setRunInfo(String side, final String label, final String finish) {
+            final int number = side.equals("A") ? 0 : 1;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    charger.setRunInfo(number, label, Long.parseLong(finish));
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean notesAllowed() {
+            return charger.notesAllowed();
+        }
+
+        /** true, wenn Android die App im Hintergrund nicht einschränkt. */
+        @JavascriptInterface
+        public boolean batteryFree() {
+            return ((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName());
+        }
+
+        /** Öffnet die Android-Einstellungen dieser App: notes für Meldungen, sonst die allgemeine Seite mit „Akku“. */
+        @JavascriptInterface
+        public void openSettings(String page) {
+            Intent intent = page.equals("notes")
+                    ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                    : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null));
+            startActivity(intent);
         }
 
         @JavascriptInterface
@@ -363,7 +430,7 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    link.close();
+                    charger.disconnect();
                 }
             });
         }

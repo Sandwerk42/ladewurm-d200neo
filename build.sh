@@ -5,9 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 : "${ANDROID_JAR:?Pfad zur Android-Bibliothek fehlt}"
 out=$(mktemp -d)
-aapt package -f -M AndroidManifest.xml -S res -A assets -I "$ANDROID_JAR" -F "$out/app.apk"
+mkdir "$out/gen"
+aapt package -f -J "$out/gen" -M AndroidManifest.xml -S res -A assets -I "$ANDROID_JAR" -F "$out/app.apk"
 mkdir "$out/classes"
-javac -nowarn -encoding UTF-8 --release 8 -cp "$ANDROID_JAR" -d "$out/classes" $(find src -name '*.java')
+javac -nowarn -encoding UTF-8 --release 8 -cp "$ANDROID_JAR" -d "$out/classes" $(find src "$out/gen" -name '*.java')
 dalvik-exchange --dex --min-sdk-version=26 --output="$out/classes.dex" "$out/classes"
 (cd "$out" && aapt add app.apk classes.dex >/dev/null)
 zipalign -f 4 "$out/app.apk" "$out/aligned.apk"

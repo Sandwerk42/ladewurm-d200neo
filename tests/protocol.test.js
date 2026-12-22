@@ -214,3 +214,76 @@ test('QR-Code hin und zurück, Fremdes wird abgelehnt', () => {
   assert.deepEqual(p.fromQrText(p.toQrText(b)), b);
   for (const t of ['https://x.de', 'AKKU1;abcd;LiPo;3;2200;99;1;x', 'AKKU1;abcd;LiPo;3;2200;2;1;%']) assert.equal(p.fromQrText(t), null);
 });
+test('eigener Ladestrom fürs Lagern gilt nur beim Lagern', () => {
+  const own = { ...pack, storageA: 1.5 };
+  const amps = (battery, mode) => p.startFrame('A', battery, mode)[7];
+  assert.deepEqual([amps(own, 'storage'), amps(own, 'balance'), amps(own, 'charge'), amps(own, 'discharge'), amps(pack, 'storage')], [15, 22, 22, 0, 22]);
+  assert.match(p.startValues('A', own, 'storage'), /Ladestrom 1,5 A/);
+  assert.match(p.currentWarning({ ...pack, storageA: 5 }, 'storage'), /5,0 A sind 2,3 C/);
+  assert.equal(p.currentWarning({ ...pack, storageA: 5 }, 'balance'), '');
+  for (const storageA of [0, 20.1, NaN, null, '2']) assert.throws(() => p.startFrame('A', { ...pack, storageA }, 'storage'));
+  const run = p.forOneRun(own, 'storage', { storageA: '1,2' });
+  assert.deepEqual([run.battery.storageA, run.battery.chargeA, run.changes], [1.2, 2.2, ['Ladestrom 1,2 A statt 1,5 A']]);
+  assert.deepEqual(p.forOneRun(pack, 'storage', { storageA: '2,2' }).changes, []);
+  const reply = [0x0f, 0x0c, 0x5f, 1, 1, 0, 3, 3, 15, 10, 3, 24, 1, 0];
+  assert.ok(p.programMatches(reply, own, 'storage') && !p.programMatches(reply, pack, 'storage'));
+});
+test('eigener Ladestrom fürs Lagern in Datei und QR-Code', () => {
+  const own = { ...pack, storageA: 1.5 };
+  assert.deepEqual(p.fromQrText(p.toQrText(own)), own);
+  assert.equal(p.toQrText(pack).split(';').length, 8);
+  assert.equal(p.fromQrText(p.toQrText(pack) + ';99'), null);
+  assert.ok(!p.toFileText([pack]).includes('Lagern'));
+  assert.deepEqual(read(p.toFileText([own])).added, [own]);
+  assert.equal(read(p.toFileText([own]), [own]).same, 1);
+  assert.deepEqual(read(p.toFileText([own]), [pack]).changed, [own]);
+  assert.deepEqual(read(p.toFileText([pack]), [own]).changed, [pack]);
+  assert.match(read(p.toFileText([own]).replace('1,5 A', '50 A')).errors[0], /Ladestrom beim Lagern/);
+});
+test('Ladestand wird aus der Zellspannung geschätzt', () => {
+  const level = (type, mv, state = 2, wiring = '') => p.chargeLevel(type, { cells: [mv, mv], state, wiring });
+  assert.deepEqual([3000, 3270, 3800, 3870, 4200, 4210].map(mv => level('LiPo', mv)), [0, 0, 40, 60, 100, 100]);
+  assert.deepEqual([level('LiIon', 3700), level('LiFe', 3300)], [50, 65]);
+  assert.deepEqual([level('LiPo', 4200, 1), level('LiPo', 3200, 1)], [95, 5]);
+  for (const nothing of [level('LiHV', 3800), level(undefined, 3800), level('toString', 3800), level('LiPo', 3800, 2, 'x'), p.chargeLevel('LiPo', { cells: [], state: 2, wiring: '' })]) assert.equal(nothing, null);
+});
+test('Restzeit passt zu einem nachgerechneten Ladevorgang', () => {
+  // Einfaches Modell: Ruhespannung nach Tabelle, 15 mOhm je Zelle, erst gleicher Strom, dann 4,20 V bis ein Zehntel.
+  // Echte Akkus brauchen am Ende bei 1 C länger als dieses Modell, deshalb darf die Schätzung darüber liegen.
+  const simulate = (battery, startMv) => {
+    const plan = p.runPlan(battery, 'balance', [startMv, startMv, startMv]);
+    const curve = [[3800, 0.4], [3870, 0.6], [3950, 0.7], [4020, 0.8], [4110, 0.9], [4200, 1]];
+    const rest = level => { const i = Math.max(1, curve.findIndex(([, l]) => l >= level)); const [[m0, l0], [m1, l1]] = [curve[i - 1], curve[i]]; return m0 + (m1 - m0) * (level - l0) / (l1 - l0); };
+    let level = 0.4; let mah = 0; const points = []; const reads = [];
+    for (let seconds = 0; seconds < 40000; seconds += 10) {
+      const amps = Math.min(battery.chargeA, (4200 - rest(level)) / 15);
+      if (amps < battery.chargeA / 10 || level >= 0.9999) return { plan, points, reads, total: seconds };
+      const mv = rest(level) + amps * 15;
+      points.push([seconds, mv * 3 / 1000, amps, mah]);
+      reads.push({ seconds, amps, capacity: mah, cells: [mv, mv, mv], state: 1 });
+      mah += amps * 10 / 3.6; level += amps * 10 / 3600 / (battery.capacity / 1000);
+    }
+    throw new Error('endet nicht');
+  };
+  for (const chargeA of [0.5, 1, 2.2]) {
+    const { plan, points, reads, total } = simulate({ ...pack, chargeA }, 3800);
+    for (const share of [0.05, 0.3, 0.6, 0.9]) {
+      const i = Math.floor(reads.length * share);
+      const left = p.secondsLeft(plan, 'balance', reads[i], points.slice(0, i + 1));
+      assert.ok(Math.abs(left - (total - reads[i].seconds)) < total * (chargeA > 2 ? 0.35 : 0.2), `${chargeA} A bei ${share}: ${left} statt ${total - reads[i].seconds}`);
+    }
+  }
+});
+test('Restzeit beim Lagern und Entladen, und wann keine da ist', () => {
+  const s = (over = {}) => ({ seconds: 120, amps: 1, capacity: 100, cells: [4100, 4100, 4100], state: 1, ...over });
+  const plan = p.runPlan({ ...pack, capacity: 1000 }, 'storage', [4110, 4110, 4110]);
+  assert.equal(Math.round(plan.mah), -500);
+  assert.equal(Math.round(p.secondsLeft(plan, 'storage', s(), [])), 1440);
+  assert.equal(p.secondsLeft(plan, 'storage', s({ capacity: 600 }), []), null);
+  assert.equal(p.secondsLeft(plan, 'storage', s({ seconds: 30 }), []), null);
+  assert.equal(p.secondsLeft(plan, 'storage', s({ amps: 0 }), []), null);
+  assert.equal(p.secondsLeft(undefined, 'storage', s(), []), null);
+  assert.equal(p.runPlan({ ...pack, type: 'LiHV' }, 'balance', [3800]), null);
+  assert.ok(p.runPlan(pack, 'discharge', [3800, 3800, 3800]).mah < 0);
+  assert.deepEqual([20, 400, 2500, 3500, 3600, 5000, 12000].map(p.roughTime), [['1', 'min'], ['7', 'min'], ['40', 'min'], ['1:00', 'h'], ['1:00', 'h'], ['1:25', 'h'], ['3:20', 'h']]);
+});

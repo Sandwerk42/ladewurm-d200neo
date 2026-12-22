@@ -29,7 +29,7 @@ Your batteries, device code and history stay on the phone. The app only goes onl
 
 ## Build
 
-`build.sh` lists the tools it needs. Signing needs your own key in `signatur/`, which is not part of this repository. Tests: `node --test tests/*.test.js`
+`build.sh` lists the tools it needs. Signing needs your own key in `signatur/`, which is not part of this repository. Tests: `node --test tests/*.test.js` and `tests/run-watch.sh`
 
 ## License
 

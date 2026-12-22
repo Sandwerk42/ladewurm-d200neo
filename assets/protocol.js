@@ -22,7 +22,16 @@ const CHEMISTRIES = {
   LiFe: { code: 2, charge: 3650, cutoff: 2900, storage: 3300, min: 2000, maxC: 4 },
   LiHV: { code: 3, charge: 4350, cutoff: 3400, storage: 3850, min: 3000, maxC: 1 },
 };
-const LIMITS = { cells: [1, 6], capacity: [50, 50000], chargeA: [0.1, 20], dischargeA: [0.1, 2] };
+const LIMITS = { cells: [1, 6], capacity: [50, 50000], chargeA: [0.1, 20], storageA: [0.1, 20], dischargeA: [0.1, 2] };
+
+// Ruhespannung je Zelle in mV und ungefährer Ladestand in Prozent, nach sidhantgoel/SkyCharger.
+// Für LiHV gibt es dort keine Werte, deshalb zeigt die App dafür keinen Ladestand.
+const CHARGE_LEVELS = {
+  LiPo: [[3270, 0], [3610, 5], [3690, 10], [3710, 15], [3730, 20], [3750, 25], [3770, 30], [3790, 35], [3800, 40], [3820, 45], [3840, 50],
+    [3850, 55], [3870, 60], [3910, 65], [3950, 70], [3980, 75], [4020, 80], [4080, 85], [4110, 90], [4150, 95], [4200, 100]],
+  LiIon: [[3100, 0], [3200, 5], [3300, 10], [3400, 20], [3500, 30], [3600, 40], [3700, 50], [3800, 60], [3900, 70], [4000, 80], [4100, 90], [4200, 100]],
+  LiFe: [[2500, 0], [3000, 10], [3200, 20], [3220, 30], [3250, 40], [3270, 50], [3290, 60], [3320, 70], [3350, 80], [3400, 90], [3650, 100]],
+};
 
 const STATE = { WORKING: 1, IDLE: 2, DONE: 3, ERROR: 4, READY: 5 };
 const STATE_NAMES = { 1: 'läuft', 2: 'bereit', 3: 'fertig', 4: 'Fehler', 5: 'bereit', 6: 'Standby', 7: 'Netzteilbetrieb' };
@@ -64,9 +73,13 @@ function batteryProblems(battery) {
     }
   }
   if (!inRange(battery.chargeA, LIMITS.chargeA)) problems.push(t('Ladestrom: 0,1 bis 20 A.'));
+  if (battery.storageA !== undefined && !inRange(battery.storageA, LIMITS.storageA)) problems.push(t('Ladestrom beim Lagern: 0,1 bis 20 A.'));
   if (!inRange(battery.dischargeA, LIMITS.dischargeA)) problems.push(t('Entladestrom: 0,1 bis 2 A.'));
   return problems;
 }
+
+/** Ladestrom einer Funktion. Fürs Lagern kann ein Akku einen eigenen haben. */
+const chargeCurrent = (battery, mode) => mode === 'storage' ? battery.storageA ?? battery.chargeA : battery.chargeA;
 
 /** Erlaubte Werte. Die Zielspannung lässt sich nur zur schonenden Seite ändern: weniger voll oder weniger leer. */
 function limits(type, field) {
@@ -77,13 +90,14 @@ function limits(type, field) {
 // Was sich vor dem Start nur für einen Vorgang ändern lässt. chargeMv und cutoffMv gibt es im gespeicherten Akku nicht.
 const RUN_FIELDS = {
   balance: ['chargeA', 'chargeMv'], charge: ['chargeA', 'chargeMv'],
-  storage: ['chargeA', 'dischargeA'], discharge: ['dischargeA', 'cutoffMv'],
+  storage: ['storageA', 'dischargeA'], discharge: ['dischargeA', 'cutoffMv'],
 };
-const RUN_LABELS = { chargeA: 'Ladestrom', dischargeA: 'Entladestrom', chargeMv: 'Zielspannung je Zelle', cutoffMv: 'Endspannung je Zelle' };
+const RUN_LABELS = { chargeA: 'Ladestrom', storageA: 'Ladestrom', dischargeA: 'Entladestrom', chargeMv: 'Zielspannung je Zelle', cutoffMv: 'Endspannung je Zelle' };
 
 const isVoltage = field => field === 'chargeMv' || field === 'cutoffMv';
 const runDefault = (battery, field) => field === 'chargeMv' ? CHEMISTRIES[battery.type].charge
-  : field === 'cutoffMv' ? CHEMISTRIES[battery.type].cutoff : battery[field];
+  : field === 'cutoffMv' ? CHEMISTRIES[battery.type].cutoff
+  : field === 'storageA' ? chargeCurrent(battery, 'storage') : battery[field];
 const runText = (field, value) => isVoltage(field) ? volts(value) : decimal(value, 1) + ' A';
 
 /** Akku mit den Eingaben für einen Vorgang, das Original bleibt gleich. Leere Eingaben nehmen den gespeicherten Wert. */
@@ -117,7 +131,7 @@ function program(battery, mode) {
     cells: battery.cells,
     mode: MODES[mode].code,
     // Werte, die eine Funktion nicht kennt, bleiben null.
-    charge: discharging ? 0 : Math.round(battery.chargeA * 10),
+    charge: discharging ? 0 : Math.round(chargeCurrent(battery, mode) * 10),
     discharge: onlyCharging ? 0 : Math.round(battery.dischargeA * 10),
     lower: onlyCharging ? 0 : mode === 'storage' ? chemistry.storage : battery.cutoffMv ?? chemistry.cutoff,
     upper: discharging ? 0 : mode === 'storage' ? chemistry.storage : battery.chargeMv ?? chemistry.charge,
@@ -193,11 +207,84 @@ function parseStatus(f) {
 
 /** Warnt, wenn der Ladestrom über dem liegt, was die Anleitung für diesen Akkutyp nennt. Sonst leer. */
 function currentWarning(battery, mode) {
-  const rate = battery.chargeA / (battery.capacity / 1000);
+  const amps = chargeCurrent(battery, mode);
+  const rate = amps / (battery.capacity / 1000);
   const { maxC } = CHEMISTRIES[battery.type];
   if (mode === 'discharge' || rate <= maxC * 1.05) return '';
   return t('{0} A sind {1} C. Für {2} nennt die Anleitung höchstens {3} C, hier also {4} A.',
-    decimal(battery.chargeA, 1), decimal(rate, 1), battery.type, maxC, decimal(maxC * battery.capacity / 1000, 1));
+    decimal(amps, 1), decimal(rate, 1), battery.type, maxC, decimal(maxC * battery.capacity / 1000, 1));
+}
+
+/** Ladestand in Prozent zu einer Zellspannung in mV oder null, wenn es für den Akkutyp keine Werte gibt. */
+function levelAt(type, mv) {
+  const curve = Object.hasOwn(CHARGE_LEVELS, type) ? CHARGE_LEVELS[type] : null;
+  if (!curve) return null;
+  const above = curve.findIndex(([limit]) => limit > mv);
+  if (above <= 0) return above < 0 ? 100 : 0;
+  const [[lowMv, low], [highMv, high]] = [curve[above - 1], curve[above]];
+  return low + (high - low) * (mv - lowMv) / (highMv - lowMv);
+}
+
+const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+/** Was die Restzeit später braucht. Nur vor dem Start stimmt die Spannung, danach verfälscht sie der Strom. */
+function runPlan(battery, mode, cells) {
+  const { type, capacity } = battery;
+  const p = program(battery, mode);
+  const start = levelAt(type, mean(cells));
+  const target = levelAt(type, mode === 'discharge' ? p.lower : p.upper);
+  return start === null || target === null ? null : { mah: (target - start) / 100 * capacity, capacity, amps: p.charge / 10, targetMv: p.upper };
+}
+
+/**
+ * Geschätzte Restzeit in Sekunden oder null. plan stammt aus runPlan(), points ist der Verlauf [Sekunden, Volt, Ampere, mAh].
+ * Laden hat zwei Teile: erst gleicher Strom, dann gleiche Spannung mit sinkendem Strom bis etwa ein Zehntel.
+ */
+function secondsLeft(plan, mode, s, points) {
+  // In der ersten Minute steigt der Strom noch an.
+  if (!plan || s.seconds < 60 || s.amps < 0.03 || !s.cells.length) return null;
+  const missing = Math.abs(plan.mah) - s.capacity;
+  const charging = mode === 'balance' || mode === 'charge';
+  if (!charging) return missing > 0 ? missing / 1000 / s.amps * 3600 : null;
+  const end = plan.amps / 10;
+  if (s.amps < plan.amps * 0.9 && mean(s.cells) > plan.targetMv - 40) {
+    if (s.amps <= end) return null;
+    // Der Strom sinkt schon: Aus den letzten zehn Minuten ablesen, wie schnell. Punkte mit vollem Strom zählen nicht.
+    const before = points.find(point => point[0] >= s.seconds - 600 && point[2] < plan.amps * 0.95);
+    const fall = before && s.seconds - before[0] >= 60 ? Math.log(before[2] / s.amps) : 0;
+    const folds = Math.log(s.amps / end);
+    const guesses = [];
+    if (fall > 0.02) guesses.push(folds * (s.seconds - before[0]) / fall);
+    // Zweiter Weg über die fehlende Menge und den mittleren Strom bis zum Ende.
+    if (missing > 0) guesses.push(missing / 1000 / ((s.amps - end) / folds) * 3600);
+    return guesses.length ? Math.min(...guesses) : null;
+  }
+  if (missing <= 0) return null;
+  // Je höher der Strom zur Kapazität, desto mehr fließt erst im zweiten Teil. Dort ist er im Mittel 39 Prozent so hoch.
+  const share = Math.min(0.3, 0.15 * plan.amps / (plan.capacity / 1000));
+  const second = Math.min(missing, share * plan.capacity);
+  return ((missing - second) + second / 0.39) / 1000 / s.amps * 3600;
+}
+
+/** Restzeit gerundet als [Zahl, Einheit], damit sie nicht genauer aussieht, als sie ist. */
+function roughTime(seconds) {
+  const minutes = seconds / 60;
+  if (minutes < 10) return [String(Math.max(1, Math.round(minutes))), 'min'];
+  const rounded = Math.round(minutes / 5) * 5;
+  return rounded < 60 ? [String(rounded), 'min'] : [`${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, '0')}`, 'h'];
+}
+
+/**
+ * Geschätzter Ladestand in Prozent aus der mittleren Zellspannung, auf 5 gerundet, oder null.
+ * Das Ladegerät schickt keinen Ladestand. Während eines Vorgangs verfälscht der Strom die Spannung,
+ * dann zeigt die App nie 100 oder 0 Prozent.
+ */
+function chargeLevel(type, { cells, state, wiring }) {
+  if (!cells.length || wiring) return null;
+  const percent = levelAt(type, mean(cells));
+  if (percent === null) return null;
+  const rounded = Math.round(percent / 5) * 5;
+  return state === STATE.WORKING ? Math.min(95, Math.max(5, rounded)) : rounded;
 }
 
 /** Wattstunden aus dem Verlauf [Sekunden, Volt, Ampere, mAh]. Das Ladegerät liefert sie per Bluetooth nicht. */
@@ -318,17 +405,20 @@ class FrameReader {
 
 // QR-Inhalt: alle Akkudaten, damit der Aufkleber auch auf einem neuen Handy funktioniert.
 function toQrText(b) {
-  return ['AKKU1', b.id, b.type, b.cells, b.capacity, b.chargeA, b.dischargeA, encodeURIComponent(b.name)].join(';');
+  // Der Strom fürs Lagern steht nur darin, wenn es ihn gibt. So lesen auch ältere Versionen die übrigen Aufkleber.
+  const own = b.storageA === undefined ? [] : [b.storageA];
+  return ['AKKU1', b.id, b.type, b.cells, b.capacity, b.chargeA, b.dischargeA, encodeURIComponent(b.name), ...own].join(';');
 }
 
 function fromQrText(text) {
   const parts = String(text).split(';');
-  if (parts.length !== 8 || parts[0] !== 'AKKU1' || !/^[a-z0-9]{4,20}$/.test(parts[1])) return null;
+  if (![8, 9].includes(parts.length) || parts[0] !== 'AKKU1' || !/^[a-z0-9]{4,20}$/.test(parts[1])) return null;
   try {
     const battery = {
       id: parts[1], type: parts[2], cells: Number(parts[3]), capacity: Number(parts[4]),
       chargeA: Number(parts[5]), dischargeA: Number(parts[6]), name: decodeURIComponent(parts[7]).slice(0, 40),
     };
+    if (parts.length === 9) battery.storageA = Number(parts[8]);
     return batteryProblems(battery).length ? null : battery;
   } catch {
     return null;
@@ -344,13 +434,14 @@ const FILE_FIELDS = {
   // Manche Editoren zerstören Umlaute, deshalb zählt nur der Wortanfang.
   capacity: { label: 'Kapazität', key: /^(kapazit\S{1,3}|capacity)$/, unit: 'mah', shownUnit: ' mAh', problem: 'Kapazität: 50 bis 50000 mAh.' },
   chargeA: { label: 'Ladestrom', key: /^(ladestrom|charge current)$/, unit: 'a', shownUnit: ' A', problem: 'Ladestrom: 0,1 bis 20 A.' },
+  storageA: { label: 'Ladestrom beim Lagern', key: /^(ladestrom beim lagern|storage charge current)$/, unit: 'a', shownUnit: ' A', optional: true, problem: 'Ladestrom beim Lagern: 0,1 bis 20 A.' },
   dischargeA: { label: 'Entladestrom', key: /^(entladestrom|discharge current)$/, unit: 'a', shownUnit: ' A', problem: 'Entladestrom: 0,1 bis 2 A.' },
-  id: { label: 'Kennung', key: /^(kennung|id)$/, problem: 'Kennung ungültig. Lösch die Zeile oder lass sie unverändert.' },
+  id: { label: 'Kennung', key: /^(kennung|id)$/, optional: true, problem: 'Kennung ungültig. Lösch die Zeile oder lass sie unverändert.' },
 };
 
 function toFileText(batteries) {
   const written = value => typeof value === 'number' ? (language() === 'de' ? String(value).replace('.', ',') : String(value)) : value;
-  const blocks = batteries.map(b => Object.entries(FILE_FIELDS)
+  const blocks = batteries.map(b => Object.entries(FILE_FIELDS).filter(([field]) => b[field] !== undefined)
     .map(([field, { label, shownUnit = '' }]) => `${t(label)}: ${written(b[field])}${shownUnit}`).join('\n'));
   // Die Hinweise stehen in beiden Sprachen, weil die Datei auch weitergegeben wird.
   const notes = ['Du kannst die Werte ändern. Jeder Akku beginnt mit der Zeile „Name“.',
@@ -401,7 +492,7 @@ function compareFile(text, existing, newId) {
   const result = { added: [], changed: [], same: 0, errors };
   const seen = new Set();
   for (const { line, battery, broken } of blocks.slice(0, 500)) {
-    const missing = Object.keys(FILE_FIELDS).filter(field => field !== 'id' && !(field in battery));
+    const missing = Object.keys(FILE_FIELDS).filter(field => !FILE_FIELDS[field].optional && !(field in battery));
     if (missing.length) errors.push(t('Akku ab Zeile {0}: Es fehlt {1}.', line, missing.map(field => t(FILE_FIELDS[field].label)).join(', ')));
     if (missing.length || broken) continue;
     // Eine Kennung, die schon vorkam, stammt meist von einem kopierten Block.
@@ -409,10 +500,11 @@ function compareFile(text, existing, newId) {
     const known = existing.find(b => wantedId ? b.id === wantedId : b.name.toLowerCase() === battery.name.toLowerCase() && !seen.has(b.id));
     const entry = { id: known?.id || wantedId || newId(), name: battery.name, type: battery.type, cells: battery.cells,
       capacity: battery.capacity, chargeA: battery.chargeA, dischargeA: battery.dischargeA };
+    if ('storageA' in battery) entry.storageA = battery.storageA;
     if (batteryProblems(entry).length) { errors.push(t('Akku ab Zeile {0}: {1}', line, batteryProblems(entry).join(' '))); continue; }
     seen.add(entry.id);
     if (!known) result.added.push(entry);
-    else if (Object.keys(entry).every(field => entry[field] === known[field])) result.same++;
+    else if (Object.keys(FILE_FIELDS).every(field => entry[field] === known[field])) result.same++;
     else result.changed.push(entry);
   }
   return result;
@@ -422,5 +514,5 @@ function compareFile(text, existing, newId) {
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
+  module.exports = { runPlan, secondsLeft, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
 }
