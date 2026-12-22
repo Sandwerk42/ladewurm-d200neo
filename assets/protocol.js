@@ -228,6 +228,90 @@ function fromQrText(text) {
   }
 }
 
+// Akku-Datei: einfacher Text, den man auch am Handy ändern kann. Der Gerätecode gehört nicht hinein.
+// Beim Lesen gelten deutsche und englische Feldnamen, Komma oder Punkt und jede Groß- und Kleinschreibung.
+const FILE_FIELDS = {
+  name: { label: 'Name', key: /^name$/, problem: 'Bitte einen Namen eingeben.' },
+  type: { label: 'Akkutyp', key: /^(akkutyp|typ|battery type|type)$/, problem: 'Akkutyp: LiPo, LiHV, LiIon oder LiFe.' },
+  cells: { label: 'Zellen', key: /^(zellen|zellenzahl|cells|cell count)$/, unit: 's', problem: 'Zellenzahl: 1 bis 6.' },
+  // Manche Editoren zerstören Umlaute, deshalb zählt nur der Wortanfang.
+  capacity: { label: 'Kapazität', key: /^(kapazit\S{1,3}|capacity)$/, unit: 'mah', shownUnit: ' mAh', problem: 'Kapazität: 50 bis 50000 mAh.' },
+  chargeA: { label: 'Ladestrom', key: /^(ladestrom|charge current)$/, unit: 'a', shownUnit: ' A', problem: 'Ladestrom: 0,1 bis 20 A.' },
+  dischargeA: { label: 'Entladestrom', key: /^(entladestrom|discharge current)$/, unit: 'a', shownUnit: ' A', problem: 'Entladestrom: 0,1 bis 2 A.' },
+  id: { label: 'Kennung', key: /^(kennung|id)$/, problem: 'Kennung ungültig. Lösch die Zeile oder lass sie unverändert.' },
+};
+
+function toFileText(batteries) {
+  const written = value => typeof value === 'number' ? (language() === 'de' ? String(value).replace('.', ',') : String(value)) : value;
+  const blocks = batteries.map(b => Object.entries(FILE_FIELDS)
+    .map(([field, { label, shownUnit = '' }]) => `${t(label)}: ${written(b[field])}${shownUnit}`).join('\n'));
+  const help = ['# Ladewurm', `# ${t('Du kannst die Werte ändern. Jeder Akku beginnt mit der Zeile „Name“.')}`,
+    `# ${t('Die Kennung gehört zum QR-Code. Bei einem neuen Akku lässt du die Zeile weg.')}`];
+  return [help.join('\n'), ...blocks].join('\n\n') + '\n';
+}
+
+/** Wert eines Feldes oder null, wenn er nicht passt. */
+function readField(field, text) {
+  if (field === 'name') return text.slice(0, 40) || null;
+  if (field === 'id') return /^[a-z0-9]{4,20}$/.test(text) ? text : null;
+  const plain = text.toLowerCase().replace(/\s/g, '');
+  if (field === 'type') return Object.keys(CHEMISTRIES).find(type => type.toLowerCase() === plain.replace('-', '')) || null;
+  const { unit } = FILE_FIELDS[field];
+  const digits = plain.endsWith(unit) ? plain.slice(0, -unit.length) : plain;
+  if (!/^\d+([.,]\d+)?$/.test(digits)) return null;
+  const value = Number(digits.replace(',', '.'));
+  const [min, max] = LIMITS[field];
+  return value >= min && value <= max && (field !== 'cells' || Number.isInteger(value)) ? value : null;
+}
+
+/**
+ * Liest eine Akku-Datei und vergleicht sie mit den vorhandenen Akkus. newId() liefert eine neue Kennung.
+ * Gibt null zurück, wenn kein Akku darin steht, sonst { added, changed, same, errors }.
+ * Akkus mit einem Fehler fehlen im Ergebnis, der Fehler nennt die Zeile.
+ */
+function compareFile(text, existing, newId) {
+  const blocks = [];
+  const errors = [];
+  String(text).replace(/^\uFEFF/, '').split(/\r\n|\r|\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) return;
+    const report = problem => { errors.push(t('Zeile {0}: {1}', i + 1, problem)); if (blocks.length) blocks.at(-1).broken = true; };
+    const [, name, value] = /^([^:=]+)[:=](.*)$/.exec(line) || [];
+    const key = (name || '').toLowerCase().replace(/\(.*\)/, '').trim();
+    const field = Object.keys(FILE_FIELDS).find(f => FILE_FIELDS[f].key.test(key));
+    if (field === 'name') blocks.push({ line: i + 1, battery: {} });
+    if (!blocks.length) return; // Text vor dem ersten Akku
+    if (!field) { report(t('Unbekannte Angabe „{0}“.', line.slice(0, 40))); return; }
+    const { battery } = blocks.at(-1);
+    if (field in battery) { report(t('„{0}“ steht doppelt.', t(FILE_FIELDS[field].label))); return; }
+    battery[field] = readField(field, value.trim());
+    if (battery[field] === null) report(t(FILE_FIELDS[field].problem));
+  });
+  if (!blocks.length) return null;
+
+  const result = { added: [], changed: [], same: 0, errors };
+  const seen = new Set();
+  for (const { line, battery, broken } of blocks.slice(0, 500)) {
+    const missing = Object.keys(FILE_FIELDS).filter(field => field !== 'id' && !(field in battery));
+    if (missing.length) errors.push(t('Akku ab Zeile {0}: Es fehlt {1}.', line, missing.map(field => t(FILE_FIELDS[field].label)).join(', ')));
+    if (missing.length || broken) continue;
+    // Eine Kennung, die schon vorkam, stammt meist von einem kopierten Block.
+    const wantedId = seen.has(battery.id) ? undefined : battery.id;
+    const known = existing.find(b => wantedId ? b.id === wantedId : b.name.toLowerCase() === battery.name.toLowerCase() && !seen.has(b.id));
+    const entry = { id: known?.id || wantedId || newId(), name: battery.name, type: battery.type, cells: battery.cells,
+      capacity: battery.capacity, chargeA: battery.chargeA, dischargeA: battery.dischargeA };
+    if (batteryProblems(entry).length) { errors.push(t('Akku ab Zeile {0}: {1}', line, batteryProblems(entry).join(' '))); continue; }
+    seen.add(entry.id);
+    if (!known) result.added.push(entry);
+    else if (Object.keys(entry).every(field => entry[field] === known[field])) result.same++;
+    else result.changed.push(entry);
+  }
+  return result;
+}
+
+/** Vorschlag für den Entladestrom: 0,5 C, höchstens 1 A. */
+const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
+
 if (typeof module !== 'undefined') {
-  module.exports = { currentWarning, wattHours, measureFrame, parseMeasurement, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
+  module.exports = { toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
 }

@@ -13,7 +13,7 @@ function usedTexts() {
   for (const [, text] of html.matchAll(/>([^<>]+)</g)) if (hasWord(text)) found.add(text.trim());
   for (const [, text] of html.matchAll(/(?:placeholder|aria-label)="([^"]+)"/g)) found.add(text);
   const scripts = read('assets/app.js') + read('assets/protocol.js');
-  const notText = /^(Enter|NotFoundError|Android|use strict|English|Deutsch|LiPo|LiIon|LiFe|LiHV|NiMH|A|B)$/;
+  const notText = /^(Enter|NotFoundError|Android|use strict|English|Deutsch|LiPo|LiIon|LiFe|LiHV|NiMH|Wh|A|B)$/;
   // Schlüssel erkennt man daran, dass sie als ganzer deutscher Text dastehen.
   for (const [, text] of scripts.matchAll(/\bt\([^'()]*'([^']+)'/g)) found.add(text);
   for (const [, text] of scripts.matchAll(/'((?:[A-ZÄÖÜ]|\{0\}|[a-zäöü]+ )[^'\n]*[a-zäöüß ][^'\n]*)'/g)) if (hasWord(text) && !notText.test(text) && !/[$`;]|^\w+ \w+-|willReadFrequently/.test(text)) found.add(text);

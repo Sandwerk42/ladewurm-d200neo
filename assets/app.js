@@ -103,6 +103,7 @@ function openOptions() {
   $('updateSwitch').replaceChildren(auto);
   $('optionsHint').textContent = '';
   if (view !== 'options') show('options');
+  return true;
 }
 
 // ---------- Verbindung: Android-App oder Bluetooth im PC-Browser ----------
@@ -349,11 +350,11 @@ async function startSide(side, battery, mode) {
   }
 }
 
-function ask(text, yes) {
+function ask(text, yes, no = t('Abbrechen')) {
   $('askText').textContent = text;
   $('askYes').textContent = yes;
   $('askYes').hidden = !yes;
-  $('askNo').textContent = yes ? t('Abbrechen') : 'OK';
+  $('askNo').textContent = yes ? no : 'OK';
   $('ask').returnValue = '';
   $('ask').showModal();
   return new Promise(resolve => { $('ask').onclose = () => resolve($('ask').returnValue === 'yes'); });
@@ -398,17 +399,19 @@ async function startPicked() {
   render();
   const problem = await startSide(side, battery, mode);
   busy = false;
-  if (problem) { render(); await ask(problem, ''); } else show('home');
+  if (problem) { render(); await ask(problem, ''); } else { liveSide = side; show('home'); }
 }
 
 // ---------- Anzeige ----------
 
-const VIEWS = ['home', 'live', 'use', 'form', 'options', 'qr', 'camera'];
+const VIEWS = ['home', 'list', 'use', 'form', 'options', 'qr', 'camera'];
 let view = 'home';
 function show(name) {
   if (view === 'camera' && name !== 'camera') stopCamera();
   view = name;
   for (const id of VIEWS) $(id).hidden = id !== name;
+  const tab = ['use', 'form', 'qr'].includes(name) ? 'list' : name;
+  for (const button of $('nav').children) button.setAttribute('aria-current', button.dataset.view === tab ? 'page' : 'false');
   scrollTo(0, 0);
   render();
 }
@@ -417,7 +420,8 @@ function show(name) {
 function appBack() {
   if ($('ask').open) { $('ask').close(''); return true; }
   if (view === 'home') return false;
-  show(current && (view === 'qr' || view === 'form') ? 'use' : 'home');
+  if (view === 'qr' || view === 'form') show(current ? 'use' : 'list');
+  else show(view === 'use' ? 'list' : 'home');
   return true;
 }
 
@@ -438,41 +442,27 @@ async function stopPressed(side, button) {
   if (!stopped) await ask(t('Stopp nicht bestätigt. Bitte am Ladegerät stoppen!'), '');
 }
 
-const sideCards = {};
+const sideTabs = {};
 for (const side of ['A', 'B']) {
-  const card = element('div', '', 'side ' + side.toLowerCase());
-  const parts = { state: element('strong', ''), volts: element('b', ''), info: element('p', ''), live: element('button', ''), stop: element('button', '') };
-  parts.live.onclick = () => { liveSide = side; show('live'); };
-  parts.stop.onclick = () => stopPressed(side, parts.stop);
-  card.append(parts.state, parts.volts, parts.info, parts.live, parts.stop);
-  $('sides').append(card);
-  sideCards[side] = parts;
+  const tab = element('button', '', 'side ' + side.toLowerCase());
+  const parts = { tab, state: element('strong', ''), info: element('span', '') };
+  tab.append(parts.state, parts.info);
+  tab.onclick = () => { liveSide = side; picking = null; render(); };
+  $('sides').append(tab);
+  sideTabs[side] = parts;
 }
 
+const activity = (side, s) => s.state === STATE.WORKING && jobs[side] ? t(MODES[jobs[side].mode].doing) : stateName(s.state);
+
 function renderSide(side) {
-  const parts = sideCards[side];
+  const parts = sideTabs[side];
   const s = status[side];
-  const job = jobs[side];
-  const working = s?.state === STATE.WORKING;
-  parts.live.textContent = t('Live-Daten');
-  parts.stop.textContent = t('Stopp');
-  parts.stop.hidden = !working;
-  parts.live.hidden = !s || (!working && !s.cells.length);
-  if (!s) {
-    parts.state.textContent = t('Seite {0}', side);
-    parts.volts.textContent = '–';
-    parts.info.textContent = t('keine Daten');
-    return;
-  }
-  const doing = working && job ? t(MODES[job.mode].doing) : stateName(s.state);
-  parts.state.textContent = t('Seite {0}: {1}', side, doing);
-  parts.volts.textContent = s.cells.length || working ? decimal(s.volts, 2) + ' V' : t('leer');
-  const lines = [];
-  if (job && (working || s.state === STATE.DONE)) lines.push(job.name);
-  if (s.cells.length) lines.push(!shown('cells') ? `${s.cells.length}S` : t('{0}S, {1} bis {2}', s.cells.length, volts(Math.min(...s.cells)), volts(Math.max(...s.cells))));
-  if (working) lines.push(`${decimal(s.amps, 1)} A${shown('power') ? `, ${decimal(s.volts * s.amps, 0)} W` : ''}, ${s.capacity} mAh, ${duration(s.seconds)}`);
-  if (s.error) lines.push(s.error);
-  parts.info.textContent = lines.join(' · ') || t('kein Akku');
+  parts.tab.setAttribute('aria-pressed', side === liveSide);
+  parts.state.textContent = t('Seite {0}', side);
+  if (!s) parts.info.textContent = t('keine Daten');
+  else if (s.error) parts.info.textContent = s.error;
+  else if (s.state === STATE.WORKING || s.state === STATE.DONE) parts.info.textContent = activity(side, s);
+  else parts.info.textContent = s.cells.length ? t('{0}S bereit', s.cells.length) : t('kein Akku');
 }
 
 function renderBatteries() {
@@ -483,7 +473,7 @@ function renderBatteries() {
     return button;
   }));
   if (!batteries.length) $('batteries').append(element('p', t('Noch kein Akku angelegt.')));
-  $('print').disabled = !batteries.length;
+  $('print').disabled = $('exportFile').disabled = !batteries.length;
 }
 
 function choice(container, options, key) {
@@ -540,7 +530,7 @@ function render() {
   $('print').hidden = !shown('labels');
   $('protocol').hidden = !shown('protocol');
   if (view === 'use') renderUse();
-  if (view === 'live') renderLive();
+  if (view === 'home') renderLive();
 }
 
 function openBattery(battery) {
@@ -583,44 +573,48 @@ function renderLive() {
   const s = status[liveSide];
   const job = jobs[liveSide];
   const working = s?.state === STATE.WORKING;
-  $('liveTitle').textContent = t('Seite {0}', liveSide);
+  const active = working || s?.state === STATE.DONE;
+  $('live').className = 'live ' + liveSide.toLowerCase();
   $('liveStop').hidden = !working;
+  $('pick').hidden = working;
   $('liveCells').hidden = !shown('cells') || !s?.cells.length;
-  $('liveChart').hidden = !shown('chart') || traces[liveSide].length < 2;
+  $('liveChart').hidden = !shown('chart') || !active || traces[liveSide].length < 2;
   if (!s) {
-    $('liveState').textContent = connected ? t('Warte auf Daten …') : 'Nicht verbunden';
+    $('liveState').textContent = connected ? t('Warte auf Daten …') : t('Nicht verbunden');
+    $('liveVolts').textContent = '–';
     $('liveValues').replaceChildren();
     return;
   }
-  const doing = working && job ? `${job.name}: ${t(MODES[job.mode].doing)}` : stateName(s.state);
-  $('liveState').textContent = s.error || doing;
-  const values = [[t('Spannung'), decimal(s.volts, 2) + ' V']];
-  if (working || s.state === STATE.DONE) {
-    values.push([t('Strom'), decimal(s.amps, 2) + ' A']);
-    if (shown('power')) values.push([t('Leistung'), decimal(s.volts * s.amps, 1) + ' W']);
-    values.push([t('Menge'), s.capacity + ' mAh'], [t('Energie'), decimal(energy(liveSide, s), 1) + ' Wh'], [t('Laufzeit'), duration(s.seconds)]);
+  $('liveState').textContent = s.error || (active && job ? `${job.name} · ${activity(liveSide, s)}` : activity(liveSide, s));
+  $('liveVolts').textContent = s.cells.length || working ? decimal(s.volts, 2) : t('kein Akku');
+  if (s.cells.length || working) $('liveVolts').append(element('small', 'V'));
+  const values = [];
+  if (active) {
+    values.push([t('Strom'), decimal(s.amps, 2), 'A']);
+    if (shown('power')) values.push([t('Leistung'), decimal(s.volts * s.amps, 1), 'W']);
+    values.push([t('Laufzeit'), duration(s.seconds), ''], [t('Menge'), s.capacity, 'mAh'], [t('Energie'), decimal(energy(liveSide, s), 1), 'Wh']);
   }
   if (shown('temperature')) {
-    if (s.batteryTemp !== null) values.push([t('Akku'), s.batteryTemp + ' °C']);
-    if (s.chargerTemp !== null) values.push([t('Ladegerät'), s.chargerTemp + ' °C']);
+    if (s.batteryTemp !== null) values.push([t('Akku'), s.batteryTemp, '°C']);
+    if (s.chargerTemp !== null) values.push([t('Ladegerät'), s.chargerTemp, '°C']);
   }
-  $('liveValues').replaceChildren(...values.map(([name, value]) => {
+  $('liveValues').replaceChildren(...values.map(([name, value, unit]) => {
     const pair = document.createElement('div');
-    pair.append(element('dt', name), element('dd', value));
+    const number = element('dd', value);
+    if (unit) number.append(element('small', unit));
+    pair.append(element('dt', name), number);
     return pair;
   }));
+  const average = s.cells.reduce((sum, mv) => sum + mv, 0) / s.cells.length;
   $('cellRows').replaceChildren(...s.cells.map((mv, i) => {
     const line = element('div', '', 'cell');
-    const track = element('div', '', 'track');
-    const bar = document.createElement('i');
-    // Balken von 3,0 bis 4,35 V, weil sich darunter nichts Nützliches abspielt.
-    bar.style.width = Math.max(2, Math.min(100, (mv - 3000) / 13.5)) + '%';
-    bar.style.background = `var(--line-${liveSide})`;
-    track.append(bar);
-    line.append(element('span', t('Zelle {0}', i + 1)), track, element('span', decimal(mv / 1000, 3) + ' V'));
+    // Farbe nach Abstand zum Mittelwert, die Zahl daneben sagt dasselbe ohne Farbe.
+    const off = Math.round(mv - average);
+    const dot = element('i', '', Math.abs(off) <= 10 ? 'good' : Math.abs(off) <= 50 ? 'fair' : 'poor');
+    line.append(dot, element('span', t('Zelle {0}', i + 1)), element('span', `${off > 0 ? '+' : off < 0 ? '−' : '±'}${Math.abs(off)} mV`), element('b', decimal(mv / 1000, 3) + ' V'));
     return line;
   }));
-  if (s.cells.length) $('spread').textContent = t('Unterschied: {0} mV (Balken: 3,0 bis 4,35 V)', Math.max(...s.cells) - Math.min(...s.cells));
+  if (s.cells.length) $('spread').textContent = t('Größter Unterschied: {0} mV', Math.max(...s.cells) - Math.min(...s.cells));
   if (!$('liveChart').hidden) renderCharts();
 }
 
@@ -638,7 +632,7 @@ function svg(tag, attributes, text) {
 }
 
 function chart(points, column, title, unit) {
-  const width = $('live').clientWidth - 32;
+  const width = $('charts').clientWidth;
   const box = { left: 44, right: width - 8, top: 8, bottom: 128 };
   const values = points.map(point => point[column]);
   const margin = Math.max(0.05, (Math.max(...values) - Math.min(...values)) * 0.1);
@@ -662,7 +656,7 @@ function chart(points, column, title, unit) {
     fill: 'none', stroke: `var(--line-${liveSide})`, 'stroke-width': 2, 'stroke-linejoin': 'round',
   }));
   if (picking !== null) picture.append(svg('line', { x1: x(picked[0]), x2: x(picked[0]), y1: box.top, y2: box.bottom, stroke: 'var(--soft)', 'stroke-width': 1 }));
-  picture.append(svg('circle', { cx: x(picked[0]), cy: y(picked[column]), r: 4, fill: `var(--line-${liveSide})`, stroke: 'var(--ground)', 'stroke-width': 2 }));
+  picture.append(svg('circle', { cx: x(picked[0]), cy: y(picked[column]), r: 4, fill: `var(--line-${liveSide})`, stroke: 'var(--panel)', 'stroke-width': 2 }));
 
   const figure = document.createElement('figure');
   const caption = document.createElement('figcaption');
@@ -682,7 +676,7 @@ function pickTime(event) {
 }
 $('charts').onpointerdown = pickTime;
 $('charts').onpointermove = pickTime;
-$('charts').onpointerleave = () => { picking = null; if (view === 'live') render(); };
+$('charts').onpointerleave = () => { picking = null; render(); };
 $('liveStop').onclick = () => stopPressed(liveSide, $('liveStop'));
 
 // ---------- Akku Messung ----------
@@ -753,12 +747,13 @@ function openForm(battery) {
   $('fDischarge').value = typed(b.dischargeA);
   $('formError').textContent = '';
   $('remove').hidden = !battery;
-  chargeTyped = Boolean(battery);
+  chargeTyped = dischargeTyped = Boolean(battery);
   showRate();
   show('form');
 }
 
 let chargeTyped = false;
+let dischargeTyped = false;
 function showRate() {
   const rate = number('fCharge') / (number('fCapacity') / 1000);
   const tooHigh = rate > CHEMISTRIES[$('fType').value].maxC * 1.05;
@@ -767,15 +762,19 @@ function showRate() {
 $('fCapacity').oninput = () => {
   const amps = number('fCapacity') / 1000;
   if (!chargeTyped && amps) $('fCharge').value = decimal(Math.min(20, Math.max(0.1, Math.floor(amps * 10 + 1e-6) / 10)), 1);
+  if (!dischargeTyped && amps) $('fDischarge').value = decimal(suggestedDischarge(amps * 1000), 1);
   showRate();
 };
 $('fType').onchange = showRate;
+$('fDischarge').oninput = () => { dischargeTyped = true; };
 $('fCharge').oninput = () => { chargeTyped = true; showRate(); };
+
+const newId = () => [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(36).padStart(2, '0')).join('');
 
 $('batteryForm').onsubmit = event => {
   event.preventDefault();
   const battery = {
-    id: editing?.id || [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(36).padStart(2, '0')).join(''),
+    id: editing?.id || newId(),
     name: $('fName').value.trim(), type: $('fType').value, cells: Number($('fCells').value),
     capacity: number('fCapacity'), chargeA: number('fCharge'), dischargeA: number('fDischarge'),
   };
@@ -800,7 +799,7 @@ $('remove').onclick = async () => {
   save('akkus.v1', batteries);
   current = null;
   renderBatteries();
-  show('home');
+  show('list');
 };
 
 // ---------- QR-Codes ----------
@@ -830,7 +829,12 @@ function printLabels() {
 }
 
 let stream = null;
-async function openCamera() {
+function openCamera() {
+  startCamera();
+  return true;
+}
+
+async function startCamera() {
   show('camera');
   $('cameraHint').textContent = t('Halte den Code vor die Kamera.');
   try {
@@ -876,6 +880,57 @@ function onCode(text) {
   if (!known) storeBattery(scanned);
   openBattery(known || scanned);
   return true;
+}
+
+// ---------- Akkus als Datei ----------
+
+const FILE_NAME = 'ladewurm-akkus.txt';
+
+function exportBatteries() {
+  const text = toFileText(batteries);
+  if (window.Ladegeraet) { window.Ladegeraet.saveFile(FILE_NAME, text); return; }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  link.download = FILE_NAME;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function chooseFile() {
+  if (window.Ladegeraet) { window.Ladegeraet.openFile(); return; }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.txt,text/plain';
+  input.onchange = async () => onFile('opened', await input.files[0].text());
+  input.click();
+}
+
+/** Rückmeldung der Android-App: saved, opened mit dem Inhalt oder error mit einem Text. */
+function onFile(type, value) {
+  if (type === 'opened') importBatteries(value);
+  else ask(type === 'saved' ? t('Die Datei ist gespeichert. Sie enthält deine Akkus, aber nicht den Gerätecode.') : t(value), '');
+}
+
+/** Zeigt zuerst, was in der Datei steht. Vorhandene Akkus werden nur nach einer eigenen Frage ersetzt. */
+async function importBatteries(text) {
+  const found = compareFile(text, batteries, newId);
+  if (!found) { await ask(t('In dieser Datei stehen keine Akkus.'), ''); return; }
+  const describe = b => [`${b.name}: ${facts(b)}, ${t('Entladen {0} A', decimal(b.dischargeA, 1))}`, currentWarning(b, 'balance')].filter(Boolean).join('\n');
+  const notes = [];
+  if (found.same) notes.push(t('Unverändert: {0}', found.same));
+  if (found.errors.length) notes.push([t('Fehler, diese Akkus werden ausgelassen:'), ...found.errors].join('\n'));
+  if (found.added.length) {
+    const question = [t('Diese Akkus hinzufügen?'), ...found.added.map(describe), ...notes, t('Prüfe die Werte, bevor du damit lädst.')].join('\n\n');
+    if (!await ask(question, t('Hinzufügen'))) return;
+    found.added.forEach(storeBattery);
+  } else if (notes.length) {
+    await ask([found.changed.length ? '' : t('Kein neuer Akku in dieser Datei.'), ...notes].filter(Boolean).join('\n\n'), '');
+  }
+  for (const battery of found.changed) {
+    const known = batteries.find(b => b.id === battery.id);
+    const question = [t('Dieser Akku ist schon da, aber mit anderen Werten. Ersetzen?'), t('Jetzt: {0}', describe(known)), t('Datei: {0}', describe(battery))].join('\n\n');
+    if (await ask(question, t('Ersetzen'), t('Behalten'))) storeBattery(battery);
+  }
 }
 
 // ---------- Updates ----------
@@ -931,10 +986,12 @@ $('connect').onclick = () => {
 };
 $('update').onclick = installUpdate;
 $('checkUpdate').onclick = () => { updateMessage = ['Suche …']; renderUpdate(); window.Ladegeraet.checkUpdate(); };
-$('scan').onclick = openCamera;
-$('openOptions').onclick = openOptions;
+for (const button of $('nav').children) button.onclick = () => ({ camera: openCamera, options: openOptions })[button.dataset.view]?.() ?? show(button.dataset.view);
+$('pick').onclick = () => show('list');
 $('add').onclick = () => { current = null; openForm(null); };
 $('print').onclick = printLabels;
+$('exportFile').onclick = exportBatteries;
+$('importFile').onclick = chooseFile;
 $('start').onclick = startPicked;
 $('measure').onclick = measure;
 $('showQr').onclick = openQr;
@@ -970,6 +1027,7 @@ const WARNING = 'Benutzung auf eigene Gefahr. Lass Akkus beim Laden nie unbeaufs
 
 async function begin() {
   applyLanguage();
+  show('home');
   if (!load('hinweis.v1', false)) {
     await ask(`${t(TEST_VERSION)}\n\n${t(WARNING)}`, '');
     save('hinweis.v1', true);

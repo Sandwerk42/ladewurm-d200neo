@@ -96,6 +96,44 @@ test('setzt Stücke zusammen und verwirft falsche Prüfsummen', () => {
   assert.equal(r.push(broken).length, 0);
   assert.equal(new p.FrameReader().push([0xaa, ...sideB]).length, 1);
 });
+const read = (text, existing = []) => { let n = 0; return p.compareFile(text, existing, () => 'neu' + ++n); };
+test('Akku-Datei: Export lässt sich in beiden Sprachen unverändert zurücklesen', () => {
+  const other = { ...pack, id: 'efgh', name: 'Zwei: #2', type: 'LiIon', dischargeA: 0.2 };
+  const { setLanguage } = require('../assets/texts.js');
+  for (const [name, line] of [['en', 'Charge current: 2.2 A'], ['de', 'Ladestrom: 2,2 A']]) {
+    setLanguage(name);
+    const text = p.toFileText([{ ...pack, geheim: 'x' }, other]);
+    setLanguage('de');
+    assert.ok(text.includes(line) && !text.includes('geheim'));
+    assert.deepEqual(read(text), { added: [pack, other], changed: [], same: 0, errors: [] });
+    assert.deepEqual(read(text.replace(/\n/g, '\r\n'), [pack, { ...other, chargeA: 1 }]), { added: [], changed: [other], same: 1, errors: [] });
+  }
+});
+test('Akku-Datei: von Hand geschrieben', () => {
+  const text = '\uFEFFMeine Liste\nNAME = Heli\n typ : li-po\nzellen: 3S\nKapazit\uFFFDt (mAh): 2200mah\nladestrom: 2.2\nEntladestrom:1 a\n';
+  assert.deepEqual(read(text).added, [{ ...pack, id: 'neu1', name: 'Heli' }]);
+  assert.equal(read(text, [{ ...pack, name: 'heli' }]).changed[0].id, 'abcd');
+  const copied = p.toFileText([pack]) + p.toFileText([{ ...pack, name: 'Kopie' }]);
+  assert.deepEqual(read(copied).added.map(b => b.id), ['abcd', 'neu1']);
+});
+test('Akku-Datei: falsche Werte werden mit Zeile abgelehnt', () => {
+  const lines = ['Name: X', 'Typ: LiPo', 'Zellen: 3', 'Kapazität: 2200 mAh', 'Ladestrom: 2,2 A', 'Entladestrom: 1 A'];
+  const change = (i, line) => lines.map((old, k) => k === i ? line : old).join('\n');
+  const wrong = [[1, 'Typ: NiMH'], [1, 'Typ: toString'], [2, 'Zellen: 7'], [2, 'Zellen: 2,5'], [3, 'Kapazität: 2.200'], [3, 'Kapazität: 2,2 Ah'],
+    [4, 'Ladestrom: 22'], [4, 'Ladestrom: -1'], [4, 'Ladestrom: 1e1'], [4, 'Ladestrom: 2200 mA'], [4, 'Ladestrom:'], [5, 'Entladestrom: 5'], [4, 'Ladestorm: 2'], [5, 'Ladestrom: 2']];
+  for (const [i, line] of wrong) {
+    const result = read(change(i, line));
+    assert.equal(result.added.length, 0, line);
+    assert.match(result.errors[0], new RegExp(`^Zeile ${i + 1}:`), line);
+  }
+  const good = lines.join('\n').replace('X', 'Gut');
+  assert.deepEqual(read(change(4, 'Ladestrom: 99') + '\n' + good).added.map(b => b.name), ['Gut']);
+  assert.match(read('Name: X\nTyp: LiPo').errors[0], /Es fehlt Zellen, Kapazität, Ladestrom, Entladestrom/);
+  for (const foreign of ['', 'Hallo', '{"a":1}']) assert.equal(read(foreign), null);
+});
+test('Vorschlag für den Entladestrom richtet sich nach der Kapazität', () => {
+  assert.deepEqual([100, 400, 1300, 2200, 5000].map(p.suggestedDischarge), [0.1, 0.2, 0.6, 1, 1]);
+});
 test('QR-Code hin und zurück, Fremdes wird abgelehnt', () => {
   const b = { ...pack, name: 'Hubi; grün 1' };
   assert.deepEqual(p.fromQrText(p.toQrText(b)), b);

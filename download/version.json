@@ -1,7 +1,7 @@
 {
-  "versionCode": 13,
-  "versionName": "0.13",
-  "notes": "Englisch und Deutsch zur Wahl, Hinweise zu Testversion und Sicherheit / English and German, test version and safety notices",
-  "notesDe": "Englisch und Deutsch zur Wahl, Hinweise zu Testversion und Sicherheit",
-  "sha256": "fead9eb8a135d5a1366d772f9a4217f24c9c327169c43d977f103c392a17c384"
+  "versionCode": 14,
+  "versionName": "0.14",
+  "notes": "New look, export and import batteries as a text file",
+  "notesDe": "Neues Aussehen, Akkus als Textdatei exportieren und importieren",
+  "sha256": "a029a9efb5c8f2967c63ad9007558a1d110463fbb0e2b12bec1845a90535a68b"
 }

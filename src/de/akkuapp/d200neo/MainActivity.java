@@ -2,6 +2,8 @@ package de.akkuapp.d200neo;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.net.Uri;
@@ -20,13 +22,19 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import org.json.JSONObject;
 
 /** Zeigt die Oberfläche aus assets/index.html und verbindet sie mit Bluetooth. */
 public class MainActivity extends Activity implements ChargerLink.Listener, Updater.Listener {
     private static final int BLUETOOTH_REQUEST = 1;
     private static final int CAMERA_REQUEST = 2;
+    private static final int SAVE_REQUEST = 3;
+    private static final int OPEN_REQUEST = 4;
+    private static final int MAX_FILE_BYTES = 500000;
     // Eigene https-Adresse für die mitgelieferten Dateien, weil die Kamera eine sichere Seite verlangt.
     // Nie ändern: Daran hängen die gespeicherten Akkus.
     private static final String HOST = "akku-app.androidplatform.net";
@@ -35,6 +43,7 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
     private ChargerLink link;
     private Updater updater;
     private PermissionRequest cameraRequest;
+    private String fileToSave = "";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -107,6 +116,60 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
                         + JSONObject.quote(value) + "," + JSONObject.quote(extra) + ")", null);
             }
         });
+    }
+
+    /** Android zeigt die Dateiauswahl. Die App sieht nur die Datei, die dort gewählt wurde. */
+    private void chooseFile(String action, int request, String name) {
+        Intent intent = new Intent(action).addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        if (name != null) intent.putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(intent, request);
+        } catch (ActivityNotFoundException missing) {
+            onFileError(request);
+        }
+    }
+
+    private void onFileError(int request) {
+        callPage("onFile", "error", request == SAVE_REQUEST
+                ? "Die Datei konnte nicht gespeichert werden." : "Die Datei konnte nicht gelesen werden.", "");
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            if (request == SAVE_REQUEST) {
+                OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt");
+                try {
+                    out.write(fileToSave.getBytes("UTF-8"));
+                } finally {
+                    out.close();
+                }
+                callPage("onFile", "saved", "", "");
+            } else if (request == OPEN_REQUEST) {
+                callPage("onFile", "opened", readFile(data.getData()), "");
+            }
+        } catch (IOException | RuntimeException failed) {
+            // Fremde Dateianbieter werfen auch SecurityException oder liefern keinen Datenstrom.
+            onFileError(request);
+        }
+    }
+
+    private String readFile(Uri file) throws IOException {
+        InputStream in = getContentResolver().openInputStream(file);
+        try {
+            ByteArrayOutputStream text = new ByteArrayOutputStream();
+            byte[] block = new byte[8192];
+            for (int count = in.read(block); count >= 0; count = in.read(block)) {
+                text.write(block, 0, count);
+                if (text.size() > MAX_FILE_BYTES) throw new IOException("Die Datei ist zu groß.");
+            }
+            return text.toString("UTF-8");
+        } finally {
+            in.close();
+        }
     }
 
     private String[] neededPermissions() {
@@ -229,6 +292,27 @@ public class MainActivity extends Activity implements ChargerLink.Listener, Upda
                 @Override
                 public void run() {
                     link.send(frame);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void saveFile(final String name, final String text) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    fileToSave = text;
+                    chooseFile(Intent.ACTION_CREATE_DOCUMENT, SAVE_REQUEST, name);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openFile() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    chooseFile(Intent.ACTION_OPEN_DOCUMENT, OPEN_REQUEST, null);
                 }
             });
         }

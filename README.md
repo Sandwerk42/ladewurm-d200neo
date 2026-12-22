@@ -25,7 +25,7 @@ This app is still being tested. Tested with: **SkyRC D200neo, model 100196, hard
 
 Download [ladewurm.apk](https://github.com/Sandwerk42/ladewurm-d200neo/raw/main/download/ladewurm.apk) to your Android phone and open it. After that the app finds new versions itself.
 
-Your batteries, device code and history stay on the phone. The app only goes online to look for updates on this page. You can turn that off in the options. The app is in English, German can be selected in the options.
+Your batteries, device code and history stay on the phone. The app only goes online to look for updates on this page. You can turn that off in the options. You can export your batteries to a text file, edit it and import it again. The app is in English, German can be selected in the options.
 
 ## Build
 
@@ -64,4 +64,4 @@ Die App wird noch getestet, und zwar mit: **SkyRC D200neo, Modell 100196, Hardwa
 
 **Installieren:** [ladewurm.apk](https://github.com/Sandwerk42/ladewurm-d200neo/raw/main/download/ladewurm.apk) auf das Android-Handy laden und öffnen. Danach findet die App neue Versionen selbst. Die App startet auf Englisch, Deutsch lässt sich in den Optionen einstellen.
 
-Akkus, Gerätecode und Verlauf bleiben auf dem Handy. Ins Internet geht die App nur, um auf dieser Seite nach Updates zu suchen. Das lässt sich in den Optionen abschalten.
+Akkus, Gerätecode und Verlauf bleiben auf dem Handy. Ins Internet geht die App nur, um auf dieser Seite nach Updates zu suchen. Das lässt sich in den Optionen abschalten. Die Akkus kannst du als Textdatei exportieren, bearbeiten und wieder importieren.
