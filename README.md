@@ -1,6 +1,6 @@
 # Ladewurm
 
-**Unofficial battery app for the SkyRC D200neo** · [What is new](CHANGELOG.md) · [Deutsch](#deutsch)
+**Unofficial battery app for the SkyRC D200neo** · [Guide](guide/GUIDE.md) ([PDF](guide/Ladewurm-Guide.pdf)) · [What is new](CHANGELOG.md) · [Deutsch](#deutsch)
 
 An Android app that controls the SkyRC D200neo charger over Bluetooth. You add each battery once and get one QR code for it. You pick the side and the function when you start.
 
@@ -30,7 +30,7 @@ Your batteries, device code and history stay on the phone. The app only goes onl
 
 ## Build
 
-`build.sh` lists the tools it needs. Signing needs your own key in `signatur/`, which is not part of this repository. Tests: `node --test tests/*.test.js` and `tests/run-watch.sh`
+`build.sh` lists the tools it needs. Signing needs your own key in `signatur/`, which is not part of this repository. The guide in `guide/` ends up in the app through `build-guide.js`, and as PDF through `build-guide-pdf.js`. Tests: `node --test tests/*.test.js` and `tests/run-watch.sh`
 
 ## License
 
@@ -42,7 +42,7 @@ The Bluetooth protocol is based on the documentation of [ha-skyrc](https://githu
 
 ## Deutsch
 
-**Inoffizielle Akku-App für das SkyRC D200neo** · [Was ist neu](CHANGELOG.md#deutsch)
+**Inoffizielle Akku-App für das SkyRC D200neo** · [Anleitung](guide/ANLEITUNG.md) ([PDF](guide/Ladewurm-Anleitung.pdf)) · [Was ist neu](CHANGELOG.md#deutsch)
 
 Android-App, die das Ladegerät SkyRC D200neo per Bluetooth steuert. Jeder Akku wird einmal angelegt und bekommt einen QR-Code. Seite und Funktion wählt man beim Start.
 

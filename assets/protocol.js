@@ -518,7 +518,7 @@ function readField(field, text) {
 
 /**
  * Liest eine Akku-Datei und vergleicht sie mit den vorhandenen Akkus. newId() liefert eine neue Kennung.
- * Gibt null zurück, wenn kein Akku darin steht, sonst { added, changed, same, errors }.
+ * Gibt null zurück, wenn kein Akku darin steht, sonst { added, changed, same, errors, order }.
  * Akkus mit einem Fehler fehlen im Ergebnis, der Fehler nennt die Zeile.
  */
 function compareFile(text, existing, newId) {
@@ -541,7 +541,7 @@ function compareFile(text, existing, newId) {
   });
   if (!blocks.length) return null;
 
-  const result = { added: [], changed: [], same: 0, errors };
+  const result = { added: [], changed: [], same: 0, errors, order: [] };
   const seen = new Set();
   for (const { line, battery, broken } of blocks.slice(0, 500)) {
     const missing = Object.keys(FILE_FIELDS).filter(field => !FILE_FIELDS[field].optional && !(field in battery));
@@ -555,6 +555,7 @@ function compareFile(text, existing, newId) {
     if ('storageA' in battery) entry.storageA = battery.storageA;
     if (batteryProblems(entry).length) { errors.push(t('Akku ab Zeile {0}: {1}', line, batteryProblems(entry).join(' '))); continue; }
     seen.add(entry.id);
+    result.order.push(entry.id);
     if (!known) result.added.push(entry);
     else if (Object.keys(FILE_FIELDS).every(field => entry[field] === known[field])) result.same++;
     else result.changed.push(entry);
@@ -566,5 +567,5 @@ function compareFile(text, existing, newId) {
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { chargeLimit, supports, runPlan, secondsLeft, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
+  module.exports = { program, chargeLimit, supports, runPlan, secondsLeft, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
 }

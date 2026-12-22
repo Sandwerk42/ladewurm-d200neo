@@ -371,6 +371,8 @@ async function readStatus(side) {
   const job = jobs[side];
   // Kurz nach dem Start meldet das Ladegerät noch „bereit“. Erst danach gilt der Vorgang als beendet.
   if (job && status[side]?.state === STATE.IDLE && Date.now() - job.at > 15000) { delete jobs[side]; save('jobs.v1', jobs); }
+  // Merkt sich das Ende, damit der Akku auch ohne Verbindung löschbar ist.
+  else if (job && !job.over && [STATE.DONE, STATE.ERROR].includes(status[side]?.state) && Date.now() - job.at > 15000) { job.over = true; save('jobs.v1', jobs); }
   render();
   return status[side];
 }
@@ -513,7 +515,7 @@ async function startSide(side, battery, mode) {
   const before = await readStatus(side);
   const blockers = startBlockers(battery, before, mode);
   if (blockers.length) return blockers.join(' ');
-  jobs[side] = { name: battery.name, mode, type: battery.type, plan: before.cells.length ? runPlan(battery, mode, before.cells) : null, limit: chargeLimit(battery, mode), at: Date.now() };
+  jobs[side] = { id: battery.id, name: battery.name, mode, type: battery.type, plan: before.cells.length ? runPlan(battery, mode, before.cells) : null, limit: chargeLimit(battery, mode), at: Date.now() };
   save('jobs.v1', jobs);
   let problem = '';
   try {
@@ -615,13 +617,14 @@ async function startPicked() {
 
 // ---------- Anzeige ----------
 
-const VIEWS = ['home', 'list', 'use', 'form', 'options', 'qr', 'camera'];
+const VIEWS = ['home', 'list', 'use', 'form', 'options', 'guide', 'qr', 'camera'];
 let view = 'home';
 function show(name) {
   if (view === 'camera' && name !== 'camera') stopCamera();
   view = name;
+  if (name !== 'list') hideUndo();
   for (const id of VIEWS) $(id).hidden = id !== name;
-  const tab = ['use', 'form', 'qr'].includes(name) ? 'list' : name;
+  const tab = ['use', 'form', 'qr'].includes(name) ? 'list' : name === 'guide' ? 'options' : name;
   for (const button of $('nav').children) button.setAttribute('aria-current', button.dataset.view === tab ? 'page' : 'false');
   scrollTo(0, 0);
   render();
@@ -631,7 +634,8 @@ function show(name) {
 function appBack() {
   if ($('ask').open) { $('ask').close(''); return true; }
   if (view === 'home') return false;
-  if (view === 'qr' || view === 'form') show(current ? 'use' : 'list');
+  if (view === 'guide') show('options');
+  else if (view === 'qr' || view === 'form') show(current ? 'use' : 'list');
   else show(view === 'use' ? 'list' : 'home');
   return true;
 }
@@ -681,12 +685,8 @@ function renderSide(side) {
 }
 
 function renderBatteries() {
-  $('batteries').replaceChildren(...batteries.map(battery => {
-    const button = element('button', battery.name);
-    button.append(element('span', facts(battery)));
-    button.onclick = () => openBattery(battery);
-    return button;
-  }));
+  $('batteries').replaceChildren(...batteries.map(batteryTile));
+  $('listHint').hidden = !batteries.length;
   if (!batteries.length) $('batteries').append(element('p', t('Noch kein Akku angelegt.')));
   $('print').disabled = $('exportFile').disabled = !batteries.length;
 }
@@ -1116,13 +1116,171 @@ function storeBattery(battery) {
 }
 
 $('remove').onclick = async () => {
+  if (inUse(editing)) { await ask(t(IN_USE_TEXT, editing.name), ''); return; }
   if (!await ask(t('{0} löschen?', editing.name), t('Löschen'))) return;
-  batteries = batteries.filter(b => b.id !== editing.id);
-  save('akkus.v1', batteries);
-  current = null;
-  renderBatteries();
+  removeBattery(editing);
   show('list');
 };
+
+// ---------- Akkuliste: sortieren und löschen ----------
+
+const IN_USE_TEXT = 'Mit {0} läuft gerade ein Vorgang. Löschen geht erst, wenn er beendet ist.';
+
+/** true, wenn diese App mit dem Akku etwas gestartet hat, das noch läuft oder ohne Verbindung noch laufen könnte. */
+function inUse(battery) {
+  return ['A', 'B'].some(side => {
+    const job = jobs[side];
+    // Ältere Versionen haben die Kennung nicht gespeichert.
+    if (!job || (job.id ? job.id !== battery.id : job.name !== battery.name)) return false;
+    const age = Date.now() - job.at;
+    if (status[side]) return status[side].state === STATE.WORKING || age < 15000;
+    return !job.over && age < 24 * 3600000;
+  });
+}
+
+let undoTimer = 0;
+function removeBattery(battery) {
+  const index = batteries.findIndex(b => b.id === battery.id);
+  if (index < 0) return;
+  const [removed] = batteries.splice(index, 1);
+  save('akkus.v1', batteries);
+  if (current?.id === removed.id) current = null;
+  renderBatteries();
+  $('undoText').textContent = t('{0} gelöscht', removed.name);
+  $('undo').hidden = false;
+  $('undoButton').onclick = () => {
+    hideUndo();
+    if (batteries.some(b => b.id === removed.id)) return;
+    batteries.splice(Math.min(index, batteries.length), 0, removed);
+    save('akkus.v1', batteries);
+    renderBatteries();
+  };
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(hideUndo, 8000);
+}
+function hideUndo() { clearTimeout(undoTimer); $('undo').hidden = true; }
+
+const LIFT_MS = 450;
+const SWIPE_OPEN = 104; // So weit rückt eine Kachel zur Seite, passend zur Breite der Löschtaste in style.css.
+let gesture = null; // Finger auf einer Kachel: { tile, kind, held, … }
+let skipClick = false;
+
+function batteryTile(battery) {
+  const tile = element('div', '', 'tile');
+  tile.dataset.id = battery.id;
+  const remove = element('button', t('Löschen'), 'tileRemove');
+  remove.hidden = true;
+  remove.setAttribute('aria-label', t('{0} löschen', battery.name));
+  remove.onclick = async () => {
+    if (inUse(battery)) { closeTiles(); await ask(t(IN_USE_TEXT, battery.name), ''); return; }
+    removeBattery(battery);
+  };
+  const face = element('button', battery.name, 'tileFace');
+  face.append(element('span', facts(battery)));
+  face.onclick = () => {
+    if (skipClick) return;
+    if (tile.dataset.open) closeTiles();
+    else openBattery(battery);
+  };
+  tile.append(remove, face);
+  return tile;
+}
+
+/** Schiebt die Kachel zur Seite. Nach links gezogen steht die Löschtaste rechts, nach rechts gezogen links. */
+function slide(tile, x) {
+  const remove = tile.firstChild;
+  tile.lastChild.style.transform = x ? `translateX(${x}px)` : '';
+  remove.hidden = !x;
+  remove.classList.toggle('atLeft', x > 0);
+}
+function closeTiles(except) {
+  for (const tile of $('batteries').querySelectorAll('.tile')) if (tile !== except) { delete tile.dataset.open; slide(tile, 0); }
+}
+
+/** Setzt die festgehaltene Kachel unter den Finger. Es wandern die Nachbarn, sonst verliert der Finger die Kachel. */
+function dragTo(y) {
+  const { tile, grab } = gesture;
+  const top = y + scrollY - grab;
+  for (let next; (next = tile.nextElementSibling) && top + tile.offsetHeight > next.offsetTop + next.offsetHeight / 2;) tile.before(next);
+  for (let before; (before = tile.previousElementSibling) && top < before.offsetTop + before.offsetHeight / 2;) tile.after(before);
+  tile.style.transform = `translateY(${top - tile.offsetTop}px)`;
+}
+/** Am oberen und unteren Rand rollt die Liste mit. */
+function dragScroll() {
+  if (gesture?.kind !== 'sort') return;
+  const bottom = $('nav').getBoundingClientRect().top;
+  const speed = gesture.y < 90 ? -8 : gesture.y > bottom - 70 ? 8 : 0;
+  if (speed) { scrollBy(0, speed); dragTo(gesture.y); }
+  requestAnimationFrame(dragScroll);
+}
+
+function endGesture(cancelled) {
+  if (!gesture) return;
+  const { tile, kind, x, hold } = gesture;
+  clearTimeout(hold);
+  gesture = null;
+  tile.classList.remove('lifted', 'sliding');
+  tile.style.transform = '';
+  if (kind === 'swipe') {
+    const open = !cancelled && Math.abs(x) > SWIPE_OPEN / 2;
+    if (open) tile.dataset.open = '1'; else delete tile.dataset.open;
+    slide(tile, open ? Math.sign(x) * SWIPE_OPEN : 0);
+  }
+  if (kind !== 'sort') return;
+  if (cancelled) { renderBatteries(); return; }
+  const order = [...$('batteries').querySelectorAll('.tile')].map(t => t.dataset.id);
+  batteries.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  save('akkus.v1', batteries);
+}
+
+$('batteries').onpointerdown = event => {
+  skipClick = false;
+  const face = event.target.closest('.tileFace');
+  if (!face || !event.isPrimary || event.button || gesture) return;
+  const tile = face.parentElement;
+  closeTiles(tile);
+  const from = tile.dataset.open ? (tile.firstChild.classList.contains('atLeft') ? SWIPE_OPEN : -SWIPE_OPEN) : 0;
+  const started = { tile, pointer: event.pointerId, startX: event.clientX, startY: event.clientY, y: event.clientY, x: from, from, kind: '', held: false };
+  started.hold = setTimeout(() => {
+    started.held = true;
+    skipClick = true;
+    tile.classList.add('lifted');
+  }, LIFT_MS);
+  gesture = started;
+};
+$('batteries').onpointermove = event => {
+  if (!gesture || event.pointerId !== gesture.pointer) return;
+  const { tile, startX, startY, from } = gesture;
+  const dx = event.clientX - startX;
+  const dy = event.clientY - startY;
+  gesture.y = event.clientY;
+  if (!gesture.kind) {
+    if (Math.hypot(dx, dy) < 10) return;
+    clearTimeout(gesture.hold);
+    if (Math.abs(dx) > Math.abs(dy)) {
+      gesture.kind = 'swipe';
+      tile.classList.remove('lifted');
+      tile.classList.add('sliding');
+    } else if (gesture.held) {
+      closeTiles();
+      gesture.kind = 'sort';
+      gesture.grab = startY + scrollY - tile.offsetTop;
+      dragScroll();
+    } else { endGesture(true); return; } // Das ist Scrollen.
+    skipClick = true;
+    tile.setPointerCapture(event.pointerId);
+  }
+  if (gesture.kind === 'sort') dragTo(event.clientY);
+  else {
+    gesture.x = Math.max(-SWIPE_OPEN - 20, Math.min(SWIPE_OPEN + 20, from + dx));
+    slide(tile, gesture.x);
+  }
+};
+$('batteries').onpointerup = event => { if (event.pointerId === gesture?.pointer) endGesture(false); };
+$('batteries').onpointercancel = event => { if (event.pointerId === gesture?.pointer) endGesture(true); };
+// Nach dem Festhalten darf der Browser nicht mehr scrollen und kein Menü öffnen.
+$('batteries').addEventListener('touchmove', event => { if ((gesture?.held || gesture?.kind) && event.cancelable) event.preventDefault(); }, { passive: false });
+$('batteries').oncontextmenu = event => event.preventDefault();
 
 // ---------- QR-Codes ----------
 
@@ -1244,6 +1402,7 @@ async function importBatteries(text) {
     return [`${b.name}: ${values.join(', ')}`, ...warnings].filter(Boolean).join('\n');
   };
   const notes = [];
+  if (!found.added.length && !found.changed.length && sortLike(found.order)) notes.push(t('Reihenfolge aus der Datei übernommen.'));
   if (found.same) notes.push(t('Unverändert: {0}', found.same));
   if (found.errors.length) notes.push([t('Fehler, diese Akkus werden ausgelassen:'), ...found.errors].join('\n'));
   if (found.added.length) {
@@ -1258,6 +1417,18 @@ async function importBatteries(text) {
     const question = [t('Dieser Akku ist schon da, aber mit anderen Werten. Ersetzen?'), t('Jetzt: {0}', describe(known)), t('Datei: {0}', describe(battery))].join('\n\n');
     if (await ask(question, t('Ersetzen'), t('Behalten'))) storeBattery(battery);
   }
+  sortLike(found.order);
+}
+
+/** Bringt die Akkus aus einer Datei in deren Reihenfolge. Alle anderen behalten ihren Platz. true, wenn sich etwas ändert. */
+function sortLike(ids) {
+  const wanted = ids.map(id => batteries.find(b => b.id === id)).filter(Boolean);
+  const next = batteries.map(b => ids.includes(b.id) ? wanted.shift() : b);
+  if (next.every((b, i) => b === batteries[i])) return false;
+  batteries = next;
+  save('akkus.v1', batteries);
+  renderBatteries();
+  return true;
 }
 
 // ---------- Updates ----------
@@ -1317,6 +1488,7 @@ for (const button of $('nav').children) button.onclick = () => ({ camera: openCa
 $('pick').onclick = () => show('list');
 $('add').onclick = () => { current = null; openForm(null); };
 $('print').onclick = printLabels;
+$('openGuide').onclick = () => { $('guideText').innerHTML = GUIDE[language()]; show('guide'); };
 $('exportFile').onclick = exportBatteries;
 $('importFile').onclick = chooseFile;
 $('start').onclick = startPicked;

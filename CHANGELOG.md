@@ -4,8 +4,11 @@
 
 The app shows a short note for each update. This page lists all public versions, newest first.
 
-## 0.21 (2026-12-22)
+## 0.22 (2026-12-22)
 
+- Battery list: press and hold a battery and drag it to change the order. Export and import keep the order.
+- New illustrated guide with a data sheet for battery types and charger. In the app under Options, also without internet, and as PDF on the project page.
+- Swipe a battery sideways to show the delete button. You can undo it for a few seconds. A battery that is in use cannot be deleted.
 - New battery types: NiMH, NiCd and Pb (lead), charge and discharge. They have no balance plug, so the app asks you to confirm type and cell count and checks the total voltage. For NiMH and NiCd the app also stops at 130 percent of the capacity, as long as it is connected. **These types have not been tested on a real charger yet.**
 - Notification on the phone when a run finishes, an error occurs or the connection is lost for more than a minute, also with the screen off. After a lost connection the app keeps trying for an hour. Can be turned off in the options.
 - Estimated time left for runs started from the app.
@@ -13,7 +16,7 @@ The app shows a short note for each update. This page lists all public versions,
 - Current and target voltage for the next start are now directly above the start button, with minus and plus. They apply to that run only.
 - The app shows an approximate charge level in percent. It is estimated from the cell voltage, because the charger does not send one. There is no estimate for LiHV.
 
-There was no public version 0.20.
+There were no public versions 0.20 and 0.21.
 
 ## 0.19 (2026-12-22)
 
@@ -59,8 +62,11 @@ There was no public version 0.17.
 
 Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlichen Versionen, die neueste zuerst.
 
-### 0.21 (22.12.2026)
+### 0.22 (22.12.2026)
 
+- Akkuliste: Akku festhalten und ziehen ändert die Reihenfolge. Export und Import behalten sie bei.
+- Neue bebilderte Anleitung mit Datenblatt zu Akkutypen und Ladegerät. In der App unter Optionen, auch ohne Internet, und als PDF auf der Projektseite.
+- Akku zur Seite wischen zeigt die Löschtaste. Das Löschen lässt sich ein paar Sekunden lang rückgängig machen. Ein Akku mit laufendem Vorgang lässt sich nicht löschen.
 - Neue Akkutypen: NiMH, NiCd und Pb (Blei), Laden und Entladen. Sie haben keinen Balancer-Stecker, deshalb lässt sich die App Typ und Zellenzahl bestätigen und prüft die Gesamtspannung. Bei NiMH und NiCd stoppt die App außerdem bei 130 Prozent der Kapazität, solange sie verbunden ist. **Diese Typen sind noch nicht am echten Ladegerät getestet.**
 - Meldung aufs Handy, wenn ein Vorgang fertig ist, ein Fehler auftritt oder die Verbindung länger als eine Minute fehlt, auch bei dunklem Bildschirm. Nach einem Abbruch versucht die App eine Stunde lang, sich wieder zu verbinden. In den Optionen abschaltbar.
 - Geschätzte Restzeit für Vorgänge, die aus der App gestartet wurden.
@@ -68,7 +74,7 @@ Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlic
 - Strom und Zielspannung für den nächsten Start stehen jetzt direkt über dem Startknopf, mit Minus und Plus. Sie gelten nur für diesen Vorgang.
 - Die App zeigt den ungefähren Ladestand in Prozent. Er ist aus der Zellspannung geschätzt, denn das Ladegerät schickt keinen. Für LiHV gibt es keine Schätzung.
 
-Eine öffentliche Version 0.20 gab es nicht.
+Öffentliche Versionen 0.20 und 0.21 gab es nicht.
 
 ### 0.19 (22.12.2026)
 

@@ -210,8 +210,8 @@ test('Akku-Datei: Export lässt sich in beiden Sprachen unverändert zurücklese
     setLanguage('de');
     assert.ok(text.includes(line) && !text.includes('geheim'));
     for (const note of ['# You can change the values.', '# The ID (Kennung) belongs', '# Du kannst die Werte ändern.', '# Die Kennung (ID) gehört']) assert.ok(text.includes(note));
-    assert.deepEqual(read(text), { added: [pack, other], changed: [], same: 0, errors: [] });
-    assert.deepEqual(read(text.replace(/\n/g, '\r\n'), [pack, { ...other, chargeA: 1 }]), { added: [], changed: [other], same: 1, errors: [] });
+    assert.deepEqual(read(text), { added: [pack, other], changed: [], same: 0, errors: [], order: ['abcd', 'efgh'] });
+    assert.deepEqual(read(text.replace(/\n/g, '\r\n'), [pack, { ...other, chargeA: 1 }]), { added: [], changed: [other], same: 1, errors: [], order: ['abcd', 'efgh'] });
   }
 });
 test('Akku-Datei: von Hand geschrieben', () => {
