@@ -139,16 +139,23 @@ function wattHours(points) {
   return sum / 1000;
 }
 
-/** Spannung (mV) und Innenwiderstand (mOhm) je Zelle. Widerstand null heißt: kein Wert vom Ladegerät. */
+/** Innenwiderstand in mOhm ab Byte i. null heißt: kein Wert vom Ladegerät. */
+function resistance(f, i) {
+  const raw = (f[i] & 0x7f) * 256 + f[i + 1];
+  return (f[i] & 0x80 ? raw / 10 : raw) || null;
+}
+
+/** Innenwiderstand des ganzen Akkus. */
+const totalResistance = f => f.length > 8 ? resistance(f, 6) : null;
+
+/** Spannung (mV) und Innenwiderstand (mOhm) je Zelle. */
 function parseMeasurement(f) {
   const cells = [];
   // Der erste Eintrag ab Byte 4 ist der ganze Akku, danach folgen die Zellen.
   for (let i = 8; i + 4 < f.length && cells.length < 6; i += 4) {
     const mv = f[i] * 256 + f[i + 1];
     if (mv <= 1000) continue;
-    const raw = (f[i + 2] & 0x7f) * 256 + f[i + 3];
-    const mohm = f[i + 2] & 0x80 ? raw / 10 : raw;
-    cells.push({ mv, mohm: mohm || null });
+    cells.push({ mv, mohm: resistance(f, i + 2) });
   }
   return cells;
 }
@@ -313,5 +320,5 @@ function compareFile(text, existing, newId) {
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
+  module.exports = { toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
 }

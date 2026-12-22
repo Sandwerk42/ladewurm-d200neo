@@ -101,7 +101,9 @@ small{font-size:.5em;font-weight:500;margin-left:.25em;letter-spacing:0;color:va
 .cell{grid-template-columns:14px 1fr auto 5.2em;min-height:40px;border-bottom:1px solid var(--line)}
 .cell i{width:14px;height:14px;border-radius:50%;background:var(--good)}
 .cell i.fair{background:var(--fair)}.cell i.poor{background:var(--bad)}
-.cell span:nth-child(3){color:var(--soft);font-size:15px;font-variant-numeric:tabular-nums}
+.cell.measured{grid-template-columns:14px 1fr auto 4.1em 4.5em;gap:6px}
+.cell.measured span:nth-child(2){white-space:nowrap}
+.cell span:nth-child(n+3){text-align:right;color:var(--soft);font-size:15px;font-variant-numeric:tabular-nums}
 .cell b{text-align:right;font-variant-numeric:tabular-nums}
 #spread{color:var(--soft);margin-bottom:0}
 #batteries button{background:var(--panel);border-color:transparent;border-radius:14px;padding:14px 16px;font-size:18px}

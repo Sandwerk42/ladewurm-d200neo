@@ -1,7 +1,7 @@
 {
-  "versionCode": 14,
-  "versionName": "0.14",
-  "notes": "New look, export and import batteries as a text file",
-  "notesDe": "Neues Aussehen, Akkus als Textdatei exportieren und importieren",
-  "sha256": "a029a9efb5c8f2967c63ad9007558a1d110463fbb0e2b12bec1845a90535a68b"
+  "versionCode": 15,
+  "versionName": "0.15",
+  "notes": "Internal resistance on the Charge page, total and per cell",
+  "notesDe": "Innenwiderstand auf der Seite Laden, gesamt und je Zelle",
+  "sha256": "28b7973998b21041f569a868ca73f0ce479fa5b940f769632152a1bf0e75a288"
 }

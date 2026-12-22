@@ -34,6 +34,7 @@ const LANGUAGES = [['en', 'English'], ['de', 'Deutsch']];
 const THEMES = [['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']];
 const DISPLAYS = [
   ['cells', 'Zellspannungen'],
+  ['resistance', 'Innenwiderstand'],
   ['power', 'Leistung in Watt'],
   ['temperature', 'Temperatur'],
   ['chart', 'Verlauf von Spannung und Strom'],
@@ -186,6 +187,7 @@ function disconnected() {
   $('silent').hidden = true;
   connected = false;
   status.A = status.B = null;
+  resistances.A = resistances.B = null;
   $('connect').disabled = false;
   render();
 }
@@ -206,11 +208,13 @@ function offerDevice(address, name) {
 // ---------- Fragen und Antworten: immer nur ein Befehl gleichzeitig ----------
 
 let waiting = null;
+// Laufende Abfragen würden das Protokoll füllen.
+const frequent = frame => frame[2] === COMMAND.STATUS || frame[2] === COMMAND.MEASURE;
 let queue = Promise.resolve();
 
 function onBytes(bytes) {
   for (const frame of reader.push(bytes)) {
-    if (frame[2] !== COMMAND.STATUS) log(t('empfangen {0}', hex(frame)));
+    if (!frequent(frame)) log(t('empfangen {0}', hex(frame)));
     // Bestätigungen für Start und Stopp nennen nicht immer die Seite.
     const isAck = frame[2] === COMMAND.START || frame[2] === COMMAND.STOP;
     if (waiting && waiting.command === frame[2] && (isAck || waiting.side === frame[3])) waiting.resolve(frame);
@@ -223,7 +227,7 @@ function request(frame) {
     const finish = result => { clearTimeout(timer); waiting = null; resolve(result); };
     const timer = setTimeout(() => finish(null), ANSWER_MS);
     waiting = { command: frame[2], side: frame[3], resolve: finish };
-    if (frame[2] !== COMMAND.STATUS) log(t('gesendet {0}', hex(frame)));
+    if (!frequent(frame)) log(t('gesendet {0}', hex(frame)));
     Promise.resolve(link.send(frame)).catch(error => { log(t('Senden: {0}', error.message)); finish(null); });
   }));
   queue = answer.catch(() => {});
@@ -262,6 +266,23 @@ async function readStatus(side) {
   return status[side];
 }
 
+// Je Seite { total, cells, next } in mOhm. next ist der Zeitpunkt der nächsten Abfrage.
+const resistances = { A: null, B: null };
+
+/** Liest den Innenwiderstand, den das Ladegerät schon kennt. Die Abfrage startet nichts am Ladegerät. */
+async function readResistance(side) {
+  const count = status[side]?.cells.length;
+  // Ohne Akku gelten die alten Werte nicht mehr, es könnte danach ein anderer angesteckt werden.
+  if (!count) { resistances[side] = null; return; }
+  if (busy || view !== 'home' || !shown('resistance') || Date.now() < (resistances[side]?.next || 0)) return;
+  const answer = await request(measureFrame(side));
+  const cells = answer ? parseMeasurement(answer).map(cell => cell.mohm) : [];
+  const valid = cells.length === count;
+  // Ohne Antwort seltener fragen, damit die übrigen Live-Daten nicht stocken.
+  resistances[side] = { total: valid ? totalResistance(answer) : null, cells: valid ? cells : [], next: Date.now() + (answer ? 5000 : 60000) };
+  render();
+}
+
 let polling = false;
 async function poll() {
   if (polling) return;
@@ -272,6 +293,7 @@ async function poll() {
       try {
         await readStatus('A');
         await readStatus('B');
+        await readResistance(liveSide);
         $('silent').hidden = !connected || Boolean(status.A || status.B);
       } catch (error) {
         // Weiter abfragen, sonst bliebe eine veraltete Anzeige stehen.
@@ -594,6 +616,8 @@ function renderLive() {
     if (shown('power')) values.push([t('Leistung'), decimal(s.volts * s.amps, 1), 'W']);
     values.push([t('Laufzeit'), duration(s.seconds), ''], [t('Menge'), s.capacity, 'mAh'], [t('Energie'), decimal(energy(liveSide, s), 1), 'Wh']);
   }
+  const measured = shown('resistance') && s.cells.length ? resistances[liveSide] : null;
+  if (measured) values.push([t('Widerstand'), measured.total === null ? t('kein Wert') : decimal(measured.total, 1), measured.total === null ? '' : 'mΩ']);
   if (shown('temperature')) {
     if (s.batteryTemp !== null) values.push([t('Akku'), s.batteryTemp, '°C']);
     if (s.chargerTemp !== null) values.push([t('Ladegerät'), s.chargerTemp, '°C']);
@@ -607,11 +631,13 @@ function renderLive() {
   }));
   const average = s.cells.reduce((sum, mv) => sum + mv, 0) / s.cells.length;
   $('cellRows').replaceChildren(...s.cells.map((mv, i) => {
+    const mohm = measured?.cells[i];
     const line = element('div', '', 'cell');
+    if (mohm) line.classList.add('measured');
     // Farbe nach Abstand zum Mittelwert, die Zahl daneben sagt dasselbe ohne Farbe.
     const off = Math.round(mv - average);
     const dot = element('i', '', Math.abs(off) <= 10 ? 'good' : Math.abs(off) <= 50 ? 'fair' : 'poor');
-    line.append(dot, element('span', t('Zelle {0}', i + 1)), element('span', `${off > 0 ? '+' : off < 0 ? '−' : '±'}${Math.abs(off)} mV`), element('b', decimal(mv / 1000, 3) + ' V'));
+    line.append(dot, element('span', t('Zelle {0}', i + 1)), element('span', `${off > 0 ? '+' : off < 0 ? '−' : '±'}${Math.abs(off)} mV`), ...(mohm ? [element('span', ohms(mohm))] : []), element('b', decimal(mv / 1000, 3) + ' V'));
     return line;
   }));
   if (s.cells.length) $('spread').textContent = t('Größter Unterschied: {0} mV', Math.max(...s.cells) - Math.min(...s.cells));

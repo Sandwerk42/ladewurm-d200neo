@@ -76,6 +76,8 @@ test('Wattstunden aus mAh und Spannung', () => {
 });
 test('Messung: Spannung und Innenwiderstand je Zelle', () => {
   const f = [0x0f, 0, 0x58, 1, 0x2c, 0xf2, 0, 12, 0x0e, 0xfc, 0x80, 35, 0x0e, 0xfc, 0, 4, 0x0e, 0xfa, 0, 0, 0, 0, 0, 0, 0x99];
+  assert.equal(p.totalResistance(f), 12);
+  assert.equal(p.totalResistance([0x0f, 0, 0x58, 1, 0x2f, 0xa4, 0x80, 161, 0]), 16.1);
   assert.deepEqual(p.parseMeasurement(f), [{ mv: 3836, mohm: 3.5 }, { mv: 3836, mohm: 4 }, { mv: 3834, mohm: null }]);
 });
 test('Rückmeldung wird mit dem Auftrag verglichen', () => {

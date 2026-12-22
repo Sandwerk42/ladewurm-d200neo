@@ -127,6 +127,7 @@ const ENGLISH = {
   'kein Wert': 'no value',
   'Messung {0}': 'Measured {0}',
   'Innenwiderstand': 'Internal resistance',
+  'Widerstand': 'Resistance',
   'Früher': 'Earlier',
   'Innenwiderstand je Zelle': 'Internal resistance per cell',
   'Akku bearbeiten': 'Edit battery',
