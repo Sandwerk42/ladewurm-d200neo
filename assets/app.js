@@ -42,7 +42,7 @@ const DISPLAYS = [
   ['temperature', 'Temperatur'],
   ['chart', 'Verlauf von Spannung und Strom'],
   ['measure', 'Akku messen'],
-  ['labels', 'Aufkleber drucken'],
+  ['labels', 'QR-Codes drucken und speichern'],
   ['protocol', 'Verbindungsprotokoll'],
 ];
 const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, notes: true, ...load('optionen.v1', {}) };
@@ -617,14 +617,14 @@ async function startPicked() {
 
 // ---------- Anzeige ----------
 
-const VIEWS = ['home', 'list', 'use', 'form', 'options', 'guide', 'qr', 'camera'];
+const VIEWS = ['home', 'list', 'use', 'form', 'options', 'guide', 'qr', 'labelPick', 'camera'];
 let view = 'home';
 function show(name) {
   if (view === 'camera' && name !== 'camera') stopCamera();
   view = name;
   if (name !== 'list') hideUndo();
   for (const id of VIEWS) $(id).hidden = id !== name;
-  const tab = ['use', 'form', 'qr'].includes(name) ? 'list' : name === 'guide' ? 'options' : name;
+  const tab = ['use', 'form', 'qr', 'labelPick'].includes(name) ? 'list' : name === 'guide' ? 'options' : name;
   for (const button of $('nav').children) button.setAttribute('aria-current', button.dataset.view === tab ? 'page' : 'false');
   scrollTo(0, 0);
   render();
@@ -636,7 +636,7 @@ function appBack() {
   if (view === 'home') return false;
   if (view === 'guide') show('options');
   else if (view === 'qr' || view === 'form') show(current ? 'use' : 'list');
-  else show(view === 'use' ? 'list' : 'home');
+  else show(view === 'use' || view === 'labelPick' ? 'list' : 'home');
   return true;
 }
 
@@ -1284,29 +1284,127 @@ $('batteries').oncontextmenu = event => event.preventDefault();
 
 // ---------- QR-Codes ----------
 
-function qrSvg(battery) {
+function qrOf(battery) {
   const code = qrcode(0, 'M');
   code.addData(toQrText(battery));
   code.make();
-  return code.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+  return code;
 }
+const qrSvg = battery => qrOf(battery).createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+const labelFacts = battery => `${battery.type} ${battery.cells}S ${battery.capacity} mAh`;
 
 function openQr() {
   $('qrName').textContent = current.name;
   $('qrImage').innerHTML = qrSvg(current);
+  $('qrActions').hidden = !shown('labels');
   show('qr');
 }
 
-function printLabels() {
-  $('labels').replaceChildren(...batteries.map(battery => {
+function printLabels(chosen) {
+  $('labels').replaceChildren(...chosen.map(battery => {
     const label = element('div', '', 'label');
     label.innerHTML = qrSvg(battery);
-    label.append(element('div', battery.name), element('div', `${battery.type} ${battery.cells}S ${battery.capacity} mAh`));
+    label.append(element('div', battery.name), element('div', labelFacts(battery)));
     return label;
   }));
   if (window.Ladegeraet) window.Ladegeraet.print();
   else window.print();
 }
+
+/** Zerlegt einen Namen in höchstens drei Zeilen, die in die Breite passen. Lange Wörter werden getrennt. */
+function wrapName(pen, text, width) {
+  const lines = [''];
+  for (const char of text) {
+    const line = lines.at(-1) + char;
+    if (pen.measureText(line).width <= width) { lines[lines.length - 1] = line; continue; }
+    const space = line.lastIndexOf(' ');
+    if (space > 0) lines.splice(-1, 1, line.slice(0, space), line.slice(space + 1));
+    else lines.push(char);
+  }
+  if (lines.length > 3) lines.splice(2, lines.length, lines[2].slice(0, -1) + '…');
+  return lines;
+}
+
+/** Zeichnet die Aufkleber auf ein Bild mit weißem Grund, höchstens vier nebeneinander. */
+function drawLabels(chosen) {
+  const width = 400;
+  const height = 510;
+  const columns = Math.min(4, chosen.length);
+  const canvas = document.createElement('canvas');
+  canvas.width = columns * width;
+  canvas.height = Math.ceil(chosen.length / columns) * height;
+  const pen = canvas.getContext('2d');
+  pen.fillStyle = '#fff';
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.fillStyle = '#000';
+  pen.textAlign = 'center';
+  chosen.forEach((battery, i) => {
+    const left = i % columns * width;
+    const top = Math.floor(i / columns) * height;
+    const code = qrOf(battery);
+    const count = code.getModuleCount();
+    // Ganze Pixel je Kästchen und vier Kästchen weißer Rand, sonst liest die Kamera den Code schlecht.
+    const cell = Math.floor((width - 10) / (count + 8));
+    const start = Math.round((width - cell * count) / 2);
+    for (let row = 0; row < count; row++) for (let column = 0; column < count; column++) {
+      if (code.isDark(row, column)) pen.fillRect(left + start + column * cell, top + start + row * cell, cell, cell);
+    }
+    let y = top + 400;
+    pen.font = '700 28px sans-serif';
+    for (const line of wrapName(pen, battery.name, width - 30)) { pen.fillText(line, left + width / 2, y); y += 31; }
+    pen.font = '24px sans-serif';
+    pen.fillText(labelFacts(battery), left + width / 2, y);
+  });
+  return canvas;
+}
+
+function saveLabels(chosen) {
+  const single = chosen.length === 1 && chosen[0].name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim();
+  const name = `Ladewurm ${single || 'QR'}.png`;
+  const url = drawLabels(chosen).toDataURL('image/png');
+  if (window.Ladegeraet) { window.Ladegeraet.saveImage(name, url.split(',')[1]); return; }
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+}
+
+const picks = new Set(); // Kennungen der Akkus, die für Druck oder Bild ausgewählt sind
+const pickedBatteries = () => batteries.filter(battery => picks.has(battery.id));
+
+function openPick() {
+  picks.clear();
+  $('pickList').replaceChildren(...batteries.map(battery => {
+    const row = element('label', '');
+    const name = element('span', battery.name);
+    name.append(element('small', facts(battery)));
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = battery.id;
+    box.onchange = () => { if (box.checked) picks.add(battery.id); else picks.delete(battery.id); renderPick(); };
+    row.append(name, box);
+    return row;
+  }));
+  renderPick();
+  show('labelPick');
+}
+function renderPick() {
+  $('pickAll').textContent = picks.size === batteries.length ? t('Auswahl aufheben') : t('Alle auswählen');
+  $('pickPrint').disabled = $('pickSave').disabled = !picks.size;
+  $('pickPrint').textContent = picks.size ? t('Drucken ({0})', picks.size) : t('Drucken');
+}
+$('pickAll').onclick = () => {
+  const all = picks.size < batteries.length;
+  for (const box of $('pickList').querySelectorAll('input')) {
+    box.checked = all;
+    if (all) picks.add(box.value); else picks.delete(box.value);
+  }
+  renderPick();
+};
+$('pickPrint').onclick = () => printLabels(pickedBatteries());
+$('pickSave').onclick = () => saveLabels(pickedBatteries());
+$('qrPrint').onclick = () => printLabels([current]);
+$('qrSave').onclick = () => saveLabels([current]);
 
 let stream = null;
 function openCamera() {
@@ -1388,7 +1486,7 @@ function chooseFile() {
 /** Rückmeldung der Android-App: saved, opened mit dem Inhalt oder error mit einem Text. */
 function onFile(type, value) {
   if (type === 'opened') importBatteries(value);
-  else ask(type === 'saved' ? t('Die Datei ist gespeichert. Sie enthält deine Akkus, aber nicht den Gerätecode.') : t(value), '');
+  else ask(type === 'saved' && value === 'image' ? t('Das Bild ist gespeichert.') : type === 'saved' ? t('Die Datei ist gespeichert. Sie enthält deine Akkus, aber nicht den Gerätecode.') : t(value), '');
 }
 
 /** Zeigt zuerst, was in der Datei steht. Vorhandene Akkus werden nur nach einer eigenen Frage ersetzt. */
@@ -1487,7 +1585,7 @@ $('checkUpdate').onclick = () => { updateMessage = ['Suche …']; renderUpdate()
 for (const button of $('nav').children) button.onclick = () => ({ camera: openCamera, options: openOptions })[button.dataset.view]?.() ?? show(button.dataset.view);
 $('pick').onclick = () => show('list');
 $('add').onclick = () => { current = null; openForm(null); };
-$('print').onclick = printLabels;
+$('print').onclick = openPick;
 $('openGuide').onclick = () => { $('guideText').innerHTML = GUIDE[language()]; show('guide'); };
 $('exportFile').onclick = exportBatteries;
 $('importFile').onclick = chooseFile;

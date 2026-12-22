@@ -150,3 +150,6 @@ button.side:not([aria-pressed=true]){background:none}
 .table.wide table{width:760px}
 .table th,.table td{text-align:left;vertical-align:top;padding:8px 8px 8px 0;border-bottom:1px solid var(--line)}
 .table.wide th:first-child,.table.wide td:first-child{position:sticky;left:0;background:var(--ground)}
+#pickList small{display:block;margin:0;color:var(--soft);font-size:15px;font-weight:400}
+#pickList span{min-width:0;overflow-wrap:anywhere;padding:8px 0}
+#pickActions{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom));background:var(--ground);padding:10px 0}

@@ -41,7 +41,8 @@
 
 ![QR code of a battery](images/en-qr.webp)
 
-- Every battery has a QR code. "Print labels" under "Batteries" prints all of them.
+- Every battery has a QR code. Open it with "QR code" on the battery page. There you can print it or save it as an image.
+- Several at once: Tap "Print QR codes" under "Batteries" and choose the batteries.
 - Stick the code on the battery. Later, tap "Scan" and point the camera at it. The battery opens by itself.
 - The code only holds the battery's values. That is why it also works on another phone with Ladewurm.
 

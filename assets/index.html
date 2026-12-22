@@ -32,7 +32,7 @@
   <h1>Meine Akkus</h1>
   <p id="listHint">Festhalten und ziehen ändert die Reihenfolge. Zur Seite wischen zeigt die Löschtaste.</p>
   <div id="batteries"></div>
-  <div class="row"><button id="add">Akku anlegen</button><button id="print">Aufkleber drucken</button></div>
+  <div class="row"><button id="add">Akku anlegen</button><button id="print">QR-Codes drucken</button></div>
   <div class="row"><button id="exportFile">Akkus exportieren</button><button id="importFile">Akkus importieren</button></div>
 </main>
 
@@ -116,6 +116,7 @@
   <button class="back">Zurück</button>
   <h1 id="qrName"></h1>
   <div id="qrImage"></div>
+  <div class="row" id="qrActions"><button id="qrPrint">Drucken</button><button id="qrSave">Als Bild speichern</button></div>
   <p>Diesen einen Code auf den Akku kleben. Seite und Laden oder Lagern wählst du nach dem Scannen.</p>
 </main>
 
@@ -123,6 +124,15 @@
   <button class="back">Zurück</button>
   <h1>Anleitung und Datenblatt</h1>
   <div id="guideText"></div>
+</main>
+
+<main id="labelPick" hidden>
+  <button class="back">Zurück</button>
+  <h1>QR-Codes drucken</h1>
+  <p>Wähle die Akkus aus. „Als Bild speichern“ legt alle ausgewählten Codes in ein gemeinsames Bild.</p>
+  <button id="pickAll"></button>
+  <div class="switches" id="pickList"></div>
+  <div class="row" id="pickActions"><button id="pickPrint" class="main"></button><button id="pickSave">Als Bild speichern</button></div>
 </main>
 
 <main id="camera" hidden>

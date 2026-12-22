@@ -1,7 +1,7 @@
 {
-  "versionCode": 22,
-  "versionName": "0.22",
-  "notes": "Sort batteries by dragging, swipe to delete with undo, illustrated guide with data sheet, new battery types NiMH, NiCd and Pb (not tested on a real charger yet), notification when a run finishes, time left, estimated charge level, values with plus and minus before the start.",
-  "notesDe": "Akkus durch Ziehen sortieren, zur Seite wischen zum Löschen mit Rückgängig, bebilderte Anleitung mit Datenblatt, neue Akkutypen NiMH, NiCd und Pb (noch nicht am echten Ladegerät getestet), Meldung wenn ein Vorgang fertig ist, Restzeit, geschätzter Ladestand, Werte vor dem Start mit Plus und Minus.",
-  "sha256": "e32ff7f231a2fba2d688156c80b40b484152766cdf2613e28ae519150189c9eb"
+  "versionCode": 23,
+  "versionName": "0.23",
+  "notes": "Print or save single or selected QR codes, sort batteries by dragging, swipe to delete with undo, illustrated guide with data sheet, new battery types NiMH, NiCd and Pb (not tested on a real charger yet), notification when a run finishes, time left, estimated charge level.",
+  "notesDe": "QR-Codes einzeln oder ausgewählt drucken und speichern, Akkus durch Ziehen sortieren, zur Seite wischen zum Löschen mit Rückgängig, bebilderte Anleitung mit Datenblatt, neue Akkutypen NiMH, NiCd und Pb (noch nicht am echten Ladegerät getestet), Meldung wenn ein Vorgang fertig ist, Restzeit, geschätzter Ladestand.",
+  "sha256": "bcf95517ab0acf22bb2bfd569b99f17d73815664c952a2077fa577313c0b09a0"
 }

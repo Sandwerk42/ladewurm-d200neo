@@ -13,6 +13,7 @@ import android.os.PowerManager;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -29,6 +30,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
 
 /** Zeigt die Oberfläche aus assets/index.html und verbindet sie mit Bluetooth. */
 public class MainActivity extends Activity implements Charger.Page, Updater.Listener {
@@ -47,7 +49,8 @@ public class MainActivity extends Activity implements Charger.Page, Updater.List
     private boolean askedForNotes;
     private Updater updater;
     private PermissionRequest cameraRequest;
-    private String fileToSave = "";
+    private byte[] fileToSave = new byte[0];
+    private boolean savingImage;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -146,9 +149,9 @@ public class MainActivity extends Activity implements Charger.Page, Updater.List
     }
 
     /** Android zeigt die Dateiauswahl. Die App sieht nur die Datei, die dort gewählt wurde. */
-    private void chooseFile(String action, int request, String name) {
+    private void chooseFile(String action, int request, String name, String type) {
         Intent intent = new Intent(action).addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("text/plain");
+        intent.setType(type);
         if (name != null) intent.putExtra(Intent.EXTRA_TITLE, name);
         try {
             startActivityForResult(intent, request);
@@ -168,13 +171,15 @@ public class MainActivity extends Activity implements Charger.Page, Updater.List
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         try {
             if (request == SAVE_REQUEST) {
+                // Hat Android die App im Dateidialog beendet, ist der Inhalt weg. Dann lieber ein Fehler als eine leere Datei.
+                if (fileToSave.length == 0) throw new IOException();
                 OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt");
                 try {
-                    out.write(fileToSave.getBytes("UTF-8"));
+                    out.write(fileToSave);
                 } finally {
                     out.close();
                 }
-                callPage("onFile", "saved", "", "");
+                callPage("onFile", "saved", savingImage ? "image" : "", "");
             } else if (request == OPEN_REQUEST) {
                 callPage("onFile", "opened", readFile(data.getData()), "");
             }
@@ -374,11 +379,22 @@ public class MainActivity extends Activity implements Charger.Page, Updater.List
 
         @JavascriptInterface
         public void saveFile(final String name, final String text) {
+            save(name, text.getBytes(StandardCharsets.UTF_8), "text/plain");
+        }
+
+        /** Speichert ein PNG-Bild, der Inhalt kommt als Base64. */
+        @JavascriptInterface
+        public void saveImage(String name, String base64) {
+            save(name, Base64.decode(base64, Base64.DEFAULT), "image/png");
+        }
+
+        private void save(final String name, final byte[] content, final String type) {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    fileToSave = text;
-                    chooseFile(Intent.ACTION_CREATE_DOCUMENT, SAVE_REQUEST, name);
+                    fileToSave = content;
+                    savingImage = type.startsWith("image/");
+                    chooseFile(Intent.ACTION_CREATE_DOCUMENT, SAVE_REQUEST, name, type);
                 }
             });
         }
@@ -388,7 +404,7 @@ public class MainActivity extends Activity implements Charger.Page, Updater.List
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    chooseFile(Intent.ACTION_OPEN_DOCUMENT, OPEN_REQUEST, null);
+                    chooseFile(Intent.ACTION_OPEN_DOCUMENT, OPEN_REQUEST, null, "text/plain");
                 }
             });
         }
