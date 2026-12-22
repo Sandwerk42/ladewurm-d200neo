@@ -14,6 +14,8 @@ const ENGLISH = {
   'Drucken': 'Print',
   'Drucken ({0})': 'Print ({0})',
   'Als Bild speichern': 'Save as image',
+  'Über Ladewurm': 'About Ladewurm',
+  'Entwickelt von Sandwerk42 mit Claude, der KI von Anthropic. Ladewurm ist ein privates Projekt und kein Produkt von Anthropic.': 'Developed by Sandwerk42 with Claude, the AI from Anthropic. Ladewurm is a private project and not a product of Anthropic.',
   'Größe': 'Size',
   'mm': 'mm',
   '10 bis 60 mm, mit weißem Rand': '10 to 60 mm, including the white border',
