@@ -488,8 +488,26 @@ const FILE_FIELDS = {
   chargeA: { label: 'Ladestrom', key: /^(ladestrom|charge current)$/, unit: 'a', shownUnit: ' A', problem: 'Ladestrom: 0,1 bis 20 A.' },
   storageA: { label: 'Ladestrom beim Lagern', key: /^(ladestrom beim lagern|storage charge current)$/, unit: 'a', shownUnit: ' A', optional: true, problem: 'Ladestrom beim Lagern: 0,1 bis 20 A.' },
   dischargeA: { label: 'Entladestrom', key: /^(entladestrom|discharge current)$/, unit: 'a', shownUnit: ' A', problem: 'Entladestrom: 0,1 bis 2 A.' },
+  stickers: { label: 'SkyRC-Aufkleber', key: /^skyrc[- ](aufkleber|stickers?)$/, optional: true, problem: 'SkyRC-Aufkleber: Seriennummern wie SN12345678901234, getrennt mit Komma.' },
   id: { label: 'Kennung', key: /^(kennung|id)$/, optional: true, problem: 'Kennung ungültig. Lösch die Zeile oder lass sie unverändert.' },
 };
+
+/** Seriennummer von einem Aufkleber der SkyRC-App oder null. Akkudaten stehen dort nicht. */
+function stickerNumber(text) {
+  const number = String(text).trim();
+  // Bekannt ist nur „SN“ mit 14 Ziffern. Andere Längen sind erlaubt, weil es weitere Ausgaben geben kann.
+  return /^SN[A-Za-z0-9]{6,24}$/.test(number) ? number : null;
+}
+
+/** Ein Akku kann mehrere Aufkleber haben, zum Beispiel je einen für Laden und Lagern. Gespeichert als „SN…, SN…“. */
+const stickersOf = battery => (battery.stickers || '').split(', ').filter(Boolean);
+
+/** Setzt die Aufkleber eines Akkus. Ohne Aufkleber gibt es das Feld nicht. */
+function setStickers(battery, numbers) {
+  if (numbers.length) battery.stickers = [...new Set(numbers)].join(', ');
+  else delete battery.stickers;
+  return battery;
+}
 
 function toFileText(batteries) {
   const written = value => typeof value === 'number' ? (language() === 'de' ? String(value).replace('.', ',') : String(value)) : value;
@@ -506,6 +524,10 @@ function toFileText(batteries) {
 function readField(field, text) {
   if (field === 'name') return text.slice(0, 40) || null;
   if (field === 'id') return /^[a-z0-9]{4,20}$/.test(text) ? text : null;
+  if (field === 'stickers') {
+    const numbers = text.split(/[,;\s]+/).filter(Boolean).map(stickerNumber);
+    return numbers.length && !numbers.includes(null) ? setStickers({}, numbers).stickers : null;
+  }
   const plain = text.toLowerCase().replace(/\s/g, '');
   if (field === 'type') return Object.keys(CHEMISTRIES).find(type => type.toLowerCase() === plain.replace('-', '')) || null;
   const { unit } = FILE_FIELDS[field];
@@ -543,6 +565,8 @@ function compareFile(text, existing, newId) {
 
   const result = { added: [], changed: [], same: 0, errors, order: [] };
   const seen = new Set();
+  const claimed = new Set(blocks.flatMap(({ battery, broken }) => broken ? [] : stickersOf(battery)));
+  const given = new Set();
   for (const { line, battery, broken } of blocks.slice(0, 500)) {
     const missing = Object.keys(FILE_FIELDS).filter(field => !FILE_FIELDS[field].optional && !(field in battery));
     if (missing.length) errors.push(t('Akku ab Zeile {0}: Es fehlt {1}.', line, missing.map(field => t(FILE_FIELDS[field].label)).join(', ')));
@@ -555,9 +579,13 @@ function compareFile(text, existing, newId) {
     if ('storageA' in battery) entry.storageA = battery.storageA;
     if (batteryProblems(entry).length) { errors.push(t('Akku ab Zeile {0}: {1}', line, batteryProblems(entry).join(' '))); continue; }
     seen.add(entry.id);
+    // Jeder Aufkleber gehört zu einem Akku, in der Datei zählt der erste. Fehlt die Zeile, behält der Akku seine.
+    const own = 'stickers' in battery ? stickersOf(battery).filter(number => !given.has(number)) : stickersOf(known || {}).filter(number => !claimed.has(number));
+    own.forEach(number => given.add(number));
+    setStickers(entry, own);
     result.order.push(entry.id);
     if (!known) result.added.push(entry);
-    else if (Object.keys(FILE_FIELDS).every(field => entry[field] === known[field])) result.same++;
+    else if (Object.keys(FILE_FIELDS).every(field => entry[field] === known[field] || field === 'stickers' && !('stickers' in battery))) result.same++;
     else result.changed.push(entry);
   }
   return result;
@@ -567,5 +595,5 @@ function compareFile(text, existing, newId) {
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { program, chargeLimit, supports, runPlan, secondsLeft, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText };
+  module.exports = { program, chargeLimit, supports, runPlan, secondsLeft, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText, stickerNumber, stickersOf, setStickers };
 }

@@ -51,6 +51,12 @@
 
 Im gedruckten Code stehen aber weiter die Werte vom Tag des Ausdrucks. Kennt ein Handy den Akku noch nicht oder hast du ihn dort gelöscht, legt Ladewurm ihn mit diesen alten Werten neu an. Drucke deshalb einen neuen Aufkleber, wenn du Akkutyp, Zellenzahl, Kapazität oder Ströme geändert hast und den Code auch auf anderen Handys benutzt. Wirf den alten dann weg.
 
+**Hast du schon Aufkleber aus der SkyRC-App?** Die kannst du weiter benutzen. Scanne den Aufkleber mit Ladewurm und wähle einmal den passenden Akku aus. Danach öffnet der Aufkleber diesen Akku.
+
+- Im SkyRC-Aufkleber steht nur eine Seriennummer, keine Akkudaten. Welcher Akku dazugehört, merkt sich Ladewurm auf deinem Handy. Auf einem neuen Handy importierst du zuerst deine Akkus, dann klappt es dort auch.
+- Ein Akku kann mehrere SkyRC-Aufkleber haben. Jeder Aufkleber öffnet aber nur einen Akku.
+- Falsch zugeordnet? Öffne den Akku, tippe auf „QR-Code“ und dann neben der Seriennummer auf „Lösen“.
+
 ## Laden, lagern und entladen
 
 ![Akku mit gewählter Seite und Funktion](images/de-use.webp)

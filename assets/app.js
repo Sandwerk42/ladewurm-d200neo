@@ -617,14 +617,14 @@ async function startPicked() {
 
 // ---------- Anzeige ----------
 
-const VIEWS = ['home', 'list', 'use', 'form', 'options', 'guide', 'qr', 'labelPick', 'camera'];
+const VIEWS = ['home', 'list', 'use', 'form', 'options', 'guide', 'qr', 'labelPick', 'sticker', 'camera'];
 let view = 'home';
 function show(name) {
   if (view === 'camera' && name !== 'camera') stopCamera();
   view = name;
   if (name !== 'list') hideUndo();
   for (const id of VIEWS) $(id).hidden = id !== name;
-  const tab = ['use', 'form', 'qr', 'labelPick'].includes(name) ? 'list' : name === 'guide' ? 'options' : name;
+  const tab = ['use', 'form', 'qr', 'labelPick', 'sticker'].includes(name) ? 'list' : name === 'guide' ? 'options' : name;
   for (const button of $('nav').children) button.setAttribute('aria-current', button.dataset.view === tab ? 'page' : 'false');
   scrollTo(0, 0);
   render();
@@ -636,7 +636,7 @@ function appBack() {
   if (view === 'home') return false;
   if (view === 'guide') show('options');
   else if (view === 'qr' || view === 'form') show(current ? 'use' : 'list');
-  else show(view === 'use' || view === 'labelPick' ? 'list' : 'home');
+  else show(['use', 'labelPick', 'sticker'].includes(view) ? 'list' : 'home');
   return true;
 }
 
@@ -1040,8 +1040,11 @@ function renderMeasurements() {
 const typed = value => language() === 'de' ? String(value).replace('.', ',') : String(value);
 const number = id => Number($(id).value.trim().replace(',', '.') || NaN);
 
-function openForm(battery) {
+let formSticker = ''; // Eben gescannter SkyRC-Aufkleber, der zum neuen Akku gehören soll
+
+function openForm(battery, sticker = '') {
   editing = battery;
+  formSticker = sticker;
   const b = battery || { name: '', type: 'LiPo', cells: 3, capacity: '', chargeA: '', dischargeA: 1 };
   $('formTitle').textContent = battery ? t('Akku bearbeiten') : t('Akku anlegen');
   $('fName').value = b.name;
@@ -1100,6 +1103,7 @@ $('batteryForm').onsubmit = event => {
     capacity: number('fCapacity'), chargeA: number('fCharge'), dischargeA: number('fDischarge'),
   };
   if (hasBalancer(battery.type) && $('fStorage').value.trim()) battery.storageA = number('fStorage');
+  setStickers(battery, editing ? stickersOf(editing) : formSticker ? [formSticker] : []);
   const problems = batteryProblems(battery);
   $('formError').textContent = problems.join(' ');
   if (problems.length) return;
@@ -1108,6 +1112,11 @@ $('batteryForm').onsubmit = event => {
 };
 
 function storeBattery(battery) {
+  // Ein Aufkleber öffnet nur einen Akku. Der zuletzt gespeicherte bekommt ihn.
+  const numbers = stickersOf(battery);
+  for (const other of batteries) {
+    if (other.id !== battery.id && stickersOf(other).some(number => numbers.includes(number))) setStickers(other, stickersOf(other).filter(number => !numbers.includes(number)));
+  }
   const index = batteries.findIndex(b => b.id === battery.id);
   if (index < 0) batteries.push(battery);
   else batteries[index] = battery;
@@ -1298,8 +1307,46 @@ function openQr() {
   $('qrImage').innerHTML = qrSvg(current);
   $('qrActions').hidden = $('qrSize').hidden = !shown('labels');
   $('qrSize').append($('labelSize'));
+  renderStickers();
   show('qr');
   renderLabelSize();
+}
+
+/** Zeigt beim QR-Code, welche SkyRC-Aufkleber denselben Akku öffnen. */
+function renderStickers() {
+  const numbers = stickersOf(current);
+  $('stickers').hidden = !numbers.length;
+  $('stickerRows').replaceChildren(...numbers.map(number => {
+    const row = element('div', '', 'link');
+    const button = element('button', t('Lösen'));
+    button.onclick = async () => {
+      if (!await ask(t('Aufkleber {0} von {1} lösen? Danach kannst du ihn beim Scannen neu zuordnen.', number, current.name), t('Lösen'))) return;
+      current = setStickers({ ...current }, stickersOf(current).filter(other => other !== number));
+      storeBattery(current);
+      renderStickers();
+    };
+    row.append(element('span', number), button);
+    return row;
+  }));
+}
+
+/** Ein SkyRC-Aufkleber, den noch kein Akku hat: fragen, wohin er gehört. */
+function openSticker(number) {
+  $('stickerNumber').textContent = number;
+  $('stickerList').replaceChildren(...batteries.map(battery => {
+    const button = element('button', battery.name, 'tileFace');
+    button.append(element('small', facts(battery)));
+    button.onclick = async () => {
+      const question = [t('Diesen Aufkleber mit {0} verknüpfen?', battery.name), facts(battery), t('Vergleiche die Werte mit dem Aufdruck auf dem Akku.')].join('\n\n');
+      if (!await ask(question, t('Verknüpfen'))) return;
+      const linked = setStickers({ ...battery }, [...stickersOf(battery), number]);
+      storeBattery(linked);
+      openBattery(linked);
+    };
+    return button;
+  }));
+  $('stickerNew').onclick = () => openForm(null, number);
+  show('sticker');
 }
 
 // Breite eines Codes mit seinem weißen Rand in Millimetern. Der Rand gehört dazu, ohne ihn erkennt die Kamera den Code nicht.
@@ -1518,8 +1565,14 @@ function lookForCode() {
 }
 
 function onCode(text) {
+  const number = stickerNumber(text);
+  if (number) {
+    const owner = batteries.find(b => stickersOf(b).includes(number));
+    if (owner) openBattery(owner); else openSticker(number);
+    return true;
+  }
   const scanned = fromQrText(text);
-  if (!scanned) { $('cameraHint').textContent = t('Das ist kein Code aus dieser App.'); return false; }
+  if (!scanned) { $('cameraHint').textContent = t('Das ist kein Code aus Ladewurm und kein SkyRC-Aufkleber.'); return false; }
   const known = batteries.find(b => b.id === scanned.id);
   if (!known) storeBattery(scanned);
   openBattery(known || scanned);
@@ -1562,6 +1615,7 @@ async function importBatteries(text) {
   const describe = b => {
     const values = [facts(b), t('Entladen {0} A', decimal(b.dischargeA, 1))];
     if (b.storageA !== undefined) values.push(t('Lagern {0} A', decimal(b.storageA, 1)));
+    if (b.stickers) values.push(t('SkyRC-Aufkleber {0}', b.stickers));
     const warnings = new Set([currentWarning(b, 'charge'), currentWarning(b, 'storage')]);
     return [`${b.name}: ${values.join(', ')}`, ...warnings].filter(Boolean).join('\n');
   };

@@ -51,6 +51,12 @@
 
 The printed code still holds the values from the day you printed it. If a phone does not know the battery yet, or you deleted it there, Ladewurm adds it again with these old values. So print a new label if you changed battery type, cell count, capacity or currents and also use the code on other phones. Then throw the old one away.
 
+**Already have stickers from the SkyRC app?** You can keep using them. Scan the sticker with Ladewurm and choose the matching battery once. After that, the sticker opens this battery.
+
+- The SkyRC sticker only holds a serial number, no battery data. Ladewurm remembers on your phone which battery it belongs to. On a new phone, import your batteries first, then it works there too.
+- A battery can have several SkyRC stickers. But each sticker opens only one battery.
+- Linked to the wrong one? Open the battery, tap "QR code" and then "Unlink" next to the serial number.
+
 ## Charge, store and discharge
 
 ![Battery with side and function selected](images/en-use.webp)

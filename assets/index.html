@@ -107,6 +107,8 @@
   <h2>Testversion</h2>
   <p>Getestet mit: SkyRC D200neo, Modell 100196, Hardware 1.00, Firmware 3.26. Andere Geräte und Versionen sind nicht geprüft.</p>
   <p>Am echten Ladegerät geprüft: Verbinden, Live-Daten, Balance-Laden auf Seite A starten und stoppen, auf Seite B starten, Lagern auf Seite B starten, Widerstand messen auf Seite A, vollständig laden und danach lagern auf Seite A und B.</p>
+  <p>Gedruckte QR-Codes ab 10 mm geprüft: Tintenstrahldrucker auf normalem Papier, gescannt mit Samsung Galaxy S10 und S22 Ultra.</p>
+  <p>SkyRC-Aufkleber mitbenutzen: bisher nur mit einem Aufkleber geprüft, noch nicht auf einem echten Handy.</p>
   <p>Noch nicht geprüft: Laden ohne Balance, Entladen, NiMH, NiCd und Pb.</p>
   <h2>Sicherheit</h2>
   <p>Benutzung auf eigene Gefahr. Lass Akkus beim Laden nie unbeaufsichtigt und prüfe vor jedem Start Akkutyp, Zellenzahl und Strom am Display des Ladegeräts. Ladewurm ist keine App von SkyRC.</p>
@@ -120,6 +122,7 @@
   <div id="qrImage"></div>
   <div id="qrSize"></div>
   <div class="row" id="qrActions"><button id="qrPrint">Drucken</button><button id="qrSave">Als Bild speichern</button></div>
+  <section id="stickers" class="card" hidden><h2>SkyRC-Aufkleber</h2><p>Auch diese Aufkleber öffnen den Akku:</p><div id="stickerRows"></div></section>
   <p>Diesen einen Code auf den Akku kleben. Seite und Laden oder Lagern wählst du nach dem Scannen.</p>
   <p>Akku geändert? Auf diesem Handy gilt der alte Aufkleber weiter. Ein neuer lohnt sich, wenn auch andere Handys die neuen Werte bekommen sollen.</p>
 </main>
@@ -144,6 +147,15 @@
   <button id="pickAll"></button>
   <div class="switches" id="pickList"></div>
   <div class="row" id="pickActions"><button id="pickPrint" class="main"></button><button id="pickSave">Als Bild speichern</button></div>
+</main>
+
+<main id="sticker" hidden>
+  <button class="back">Zurück</button>
+  <h1>Zu welchem Akku gehört der Aufkleber?</h1>
+  <p>Das ist ein Aufkleber der SkyRC-App. Darin steht nur eine Seriennummer, keine Akkudaten. Wähle einmal den Akku aus, danach öffnet ihn der Aufkleber von allein.</p>
+  <p id="stickerNumber"></p>
+  <div id="stickerList"></div>
+  <button id="stickerNew">Neuen Akku anlegen</button>
 </main>
 
 <main id="camera" hidden>

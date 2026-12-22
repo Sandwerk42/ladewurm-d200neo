@@ -318,3 +318,26 @@ test('Restzeit beim Lagern und Entladen, und wann keine da ist', () => {
   assert.ok(p.runPlan(pack, 'discharge', [3800, 3800, 3800]).mah < 0);
   assert.deepEqual([20, 400, 2500, 3500, 3600, 5000, 12000].map(p.roughTime), [['1', 'min'], ['7', 'min'], ['40', 'min'], ['1:00', 'h'], ['1:00', 'h'], ['1:25', 'h'], ['3:20', 'h']]);
 });
+
+test('SkyRC-Aufkleber: Nummer erkennen und in der Datei behalten', () => {
+  assert.equal(p.stickerNumber(' SN12345678901234\n'), 'SN12345678901234');
+  for (const other of ['SN', '12345678901234', 'https://example.com/SN12345678901234', p.toQrText(pack)]) assert.equal(p.stickerNumber(other), null);
+  const one = { ...pack, stickers: 'SN12345678901234, SN00000000000001' };
+  const text = p.toFileText([one]);
+  assert.deepEqual(read(text).added, [one]);
+  assert.equal(read(text, [one]).same, 1);
+  assert.deepEqual(read(text, [pack]).changed, [one]);
+  // Eine ältere Datei ohne die Zeile nimmt dem Akku seine Aufkleber nicht weg.
+  assert.equal(read(p.toFileText([pack]), [one]).same, 1);
+  assert.equal(read(p.toFileText([{ ...pack, chargeA: 1 }]), [one]).changed[0].stickers, one.stickers);
+  // Jede Nummer gehört nur zu einem Akku.
+  const twice = read(p.toFileText([one, { ...one, id: 'kopie1', name: 'Kopie' }])).added;
+  assert.equal(twice[0].stickers, one.stickers);
+  assert.ok(!('stickers' in twice[1]));
+  // Der Aufkleber ist in der Datei zu einem anderen Akku gewandert.
+  const moved = read(p.toFileText([pack, { ...one, id: 'neuer1', name: 'Neuer' }]), [one]);
+  assert.equal(moved.same, 1);
+  assert.equal(moved.added[0].stickers, one.stickers);
+  assert.match(read(text.replace('SN00000000000001', 'quatsch')).errors[0], /Seriennummern/);
+  assert.ok(!p.toQrText(one).includes('SN1234'));
+});

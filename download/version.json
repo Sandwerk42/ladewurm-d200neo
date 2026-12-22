@@ -1,7 +1,7 @@
 {
-  "versionCode": 26,
-  "versionName": "0.26",
-  "notes": "The guide and the QR code page explain when a changed battery needs a new QR code.",
-  "notesDe": "Die Anleitung und die QR-Code-Seite erklären, wann ein geänderter Akku einen neuen QR-Code braucht.",
-  "sha256": "30086eb66e4505cc08234a34bf6747df3a73bf418248a8772f713ff8368c742c"
+  "versionCode": 27,
+  "versionName": "0.27",
+  "notes": "Keep using stickers from the SkyRC app: scan one and choose the battery once. After that, the sticker opens it.",
+  "notesDe": "Aufkleber aus der SkyRC-App weiter benutzen: einmal scannen und den Akku auswählen. Danach öffnet ihn der Aufkleber.",
+  "sha256": "1881d5968d5b1bd95c744febd39fe3c7370014fa7e19f2ec47c361575fe9392f"
 }

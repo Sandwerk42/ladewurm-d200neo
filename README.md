@@ -20,7 +20,8 @@ This app is still being tested. Tested with: **SkyRC D200neo, model 100196, hard
 | Discharge | not yet |
 | NiMH, NiCd and Pb | not yet |
 | Phone notifications, time left and charge level | not yet |
-| Sorting and deleting batteries, printing and saving QR codes | not yet on a real phone |
+| Printing QR codes from 10 mm (inkjet, plain paper) and scanning them | yes |
+| Sorting and deleting batteries, saving QR codes as an image, using SkyRC stickers | not yet on a real phone |
 | Resistance measurement on side A | yes |
 | Complete charge, then storage, on side A and B | yes |
 
@@ -64,7 +65,8 @@ Die App wird noch getestet, und zwar mit: **SkyRC D200neo, Modell 100196, Hardwa
 | Entladen | noch nicht |
 | NiMH, NiCd und Pb | noch nicht |
 | Meldung aufs Handy, Restzeit und Ladestand | noch nicht |
-| Akkus sortieren und löschen, QR-Codes drucken und speichern | noch nicht auf einem echten Handy |
+| QR-Codes ab 10 mm drucken (Tintenstrahl, normales Papier) und scannen | ja |
+| Akkus sortieren und löschen, QR-Codes als Bild speichern, SkyRC-Aufkleber mitbenutzen | noch nicht auf einem echten Handy |
 | Widerstand messen auf Seite A | ja |
 | Vollständig laden, danach lagern, auf Seite A und B | ja |
 

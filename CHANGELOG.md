@@ -4,6 +4,11 @@
 
 The app shows a short note for each update. This page lists all public versions, newest first.
 
+## 0.27 (2026-12-22)
+
+- Keep using stickers from the SkyRC app: scan one, choose the battery once, and from then on the sticker opens it. The link is part of export and import. Checked with one sticker so far.
+- Printed QR codes from 10 mm are now listed as checked.
+
 ## 0.26 (2026-12-22)
 
 - The guide and the QR code page now explain when a changed battery needs a new QR code.
@@ -67,6 +72,11 @@ There was no public version 0.17.
 ## Deutsch
 
 Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlichen Versionen, die neueste zuerst.
+
+### 0.27 (22.12.2026)
+
+- Aufkleber aus der SkyRC-App weiter benutzen: einmal scannen, den Akku auswählen, danach öffnet ihn der Aufkleber. Die Zuordnung bleibt beim Export und Import erhalten. Bisher mit einem Aufkleber geprüft.
+- Gedruckte QR-Codes ab 10 mm stehen jetzt als geprüft in der App.
 
 ### 0.26 (22.12.2026)
 
