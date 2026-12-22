@@ -14,6 +14,7 @@ const ENGLISH = {
   'Drucken': 'Print',
   'Drucken ({0})': 'Print ({0})',
   'Als Bild speichern': 'Save as image',
+  'Akku geändert? Auf diesem Handy gilt der alte Aufkleber weiter. Ein neuer lohnt sich, wenn auch andere Handys die neuen Werte bekommen sollen.': 'Changed the battery? The old label still works on this phone. Print a new one if other phones should get the new values too.',
   'Über Ladewurm': 'About Ladewurm',
   'Entwickelt von Sandwerk42 mit Claude, der KI von Anthropic. Ladewurm ist ein privates Projekt und kein Produkt von Anthropic.': 'Developed by Sandwerk42 with Claude, the AI from Anthropic. Ladewurm is a private project and not a product of Anthropic.',
   'Größe': 'Size',

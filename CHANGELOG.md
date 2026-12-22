@@ -4,6 +4,10 @@
 
 The app shows a short note for each update. This page lists all public versions, newest first.
 
+## 0.26 (2026-12-22)
+
+- The guide and the QR code page now explain when a changed battery needs a new QR code.
+
 ## 0.25 (2026-12-22)
 
 - The options page now says who made the app.
@@ -63,6 +67,10 @@ There was no public version 0.17.
 ## Deutsch
 
 Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlichen Versionen, die neueste zuerst.
+
+### 0.26 (22.12.2026)
+
+- Die Anleitung und die QR-Code-Seite erklären jetzt, wann ein geänderter Akku einen neuen QR-Code braucht.
 
 ### 0.25 (22.12.2026)
 

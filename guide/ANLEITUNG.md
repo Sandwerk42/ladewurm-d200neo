@@ -47,6 +47,10 @@
 - Kleb den Code auf den Akku. Tippe später auf „Scannen“ und halte die Kamera darauf. Der Akku öffnet sich dann von allein.
 - Im Code stehen nur die Werte des Akkus. Deshalb klappt das auch auf einem anderen Handy mit Ladewurm.
 
+**Akku geändert, neuer Code nötig?** Auf deinem Handy nicht. Ladewurm erkennt den Akku am alten Aufkleber und nimmt deine aktuellen Werte.
+
+Im gedruckten Code stehen aber weiter die Werte vom Tag des Ausdrucks. Kennt ein Handy den Akku noch nicht oder hast du ihn dort gelöscht, legt Ladewurm ihn mit diesen alten Werten neu an. Drucke deshalb einen neuen Aufkleber, wenn du Akkutyp, Zellenzahl, Kapazität oder Ströme geändert hast und den Code auch auf anderen Handys benutzt. Wirf den alten dann weg.
+
 ## Laden, lagern und entladen
 
 ![Akku mit gewählter Seite und Funktion](images/de-use.webp)

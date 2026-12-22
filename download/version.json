@@ -1,7 +1,7 @@
 {
-  "versionCode": 25,
-  "versionName": "0.25",
-  "notes": "Print or save single or selected QR codes in the size you need, sort batteries by dragging, swipe to delete with undo, illustrated guide with data sheet, new battery types NiMH, NiCd and Pb (not tested on a real charger yet), notification when a run finishes, time left, estimated charge level.",
-  "notesDe": "QR-Codes einzeln oder ausgewählt in passender Größe drucken und speichern, Akkus durch Ziehen sortieren, zur Seite wischen zum Löschen mit Rückgängig, bebilderte Anleitung mit Datenblatt, neue Akkutypen NiMH, NiCd und Pb (noch nicht am echten Ladegerät getestet), Meldung wenn ein Vorgang fertig ist, Restzeit, geschätzter Ladestand.",
-  "sha256": "a4f8dbe7f07a1373c695fba98d80e16b30d65447b76d90896032214233b81332"
+  "versionCode": 26,
+  "versionName": "0.26",
+  "notes": "The guide and the QR code page explain when a changed battery needs a new QR code.",
+  "notesDe": "Die Anleitung und die QR-Code-Seite erklären, wann ein geänderter Akku einen neuen QR-Code braucht.",
+  "sha256": "30086eb66e4505cc08234a34bf6747df3a73bf418248a8772f713ff8368c742c"
 }

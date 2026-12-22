@@ -47,6 +47,10 @@
 - Stick the code on the battery. Later, tap "Scan" and point the camera at it. The battery opens by itself.
 - The code only holds the battery's values. That is why it also works on another phone with Ladewurm.
 
+**Changed a battery, new code needed?** Not on your phone. Ladewurm recognises the battery by the old label and uses your current values.
+
+The printed code still holds the values from the day you printed it. If a phone does not know the battery yet, or you deleted it there, Ladewurm adds it again with these old values. So print a new label if you changed battery type, cell count, capacity or currents and also use the code on other phones. Then throw the old one away.
+
 ## Charge, store and discharge
 
 ![Battery with side and function selected](images/en-use.webp)
