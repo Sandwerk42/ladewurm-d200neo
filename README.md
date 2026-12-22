@@ -1,6 +1,6 @@
 # Ladewurm
 
-**Unofficial battery app for the SkyRC D200neo** · [Deutsch](#deutsch)
+**Unofficial battery app for the SkyRC D200neo** · [What is new](CHANGELOG.md) · [Deutsch](#deutsch)
 
 An Android app that controls the SkyRC D200neo charger over Bluetooth. You add each battery once and get one QR code for it. You pick the side and the function when you start.
 
@@ -18,8 +18,8 @@ This app is still being tested. Tested with: **SkyRC D200neo, model 100196, hard
 | Charge without balancing | not yet |
 | Storage on side B, start | yes |
 | Discharge | not yet |
-| Battery measurement | not yet |
-| Complete charge | not yet |
+| Resistance measurement on side A | yes |
+| Complete charge, then storage, on side A and B | yes |
 
 ## Install
 
@@ -41,7 +41,7 @@ The Bluetooth protocol is based on the documentation of [ha-skyrc](https://githu
 
 ## Deutsch
 
-**Inoffizielle Akku-App für das SkyRC D200neo**
+**Inoffizielle Akku-App für das SkyRC D200neo** · [Was ist neu](CHANGELOG.md#deutsch)
 
 Android-App, die das Ladegerät SkyRC D200neo per Bluetooth steuert. Jeder Akku wird einmal angelegt und bekommt einen QR-Code. Seite und Funktion wählt man beim Start.
 
@@ -59,8 +59,8 @@ Die App wird noch getestet, und zwar mit: **SkyRC D200neo, Modell 100196, Hardwa
 | Laden ohne Balance | noch nicht |
 | Lagern auf Seite B, Start | ja |
 | Entladen | noch nicht |
-| Akku messen | noch nicht |
-| Vollständiger Ladevorgang | noch nicht |
+| Widerstand messen auf Seite A | ja |
+| Vollständig laden, danach lagern, auf Seite A und B | ja |
 
 **Installieren:** [ladewurm.apk](https://github.com/Sandwerk42/ladewurm-d200neo/raw/main/download/ladewurm.apk) auf das Android-Handy laden und öffnen. Danach findet die App neue Versionen selbst. Die App startet auf Englisch, Deutsch lässt sich in den Optionen einstellen.
 
