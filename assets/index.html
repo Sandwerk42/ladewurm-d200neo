@@ -108,8 +108,14 @@
     <div class="switches" id="displaySwitches"></div>
     <p>Stopp, Fehler und Warnungen sind immer sichtbar.</p>
   </details>
-  <details class="group"><summary>Ladegerät<span>Gerätecode und Verbindungsprotokoll</span></summary>
+  <details class="group"><summary>Ladegerät<span>Gerätecode, Grenzen, Tasten und Protokoll</span></summary>
     <button id="code">Gerätecode ändern</button>
+    <h2>Eigene Grenzen des Ladegeräts</h2>
+    <dl class="pair"><div><dt>Safety Timer</dt><dd id="safetyTimer"></dd></div><div><dt>Max Kapazität</dt><dd id="maxCapacity"></dd></div></dl>
+    <p>Sie gelten für beide Seiten und wirken auch ohne Handy. Ändern kannst du sie nur am Ladegerät unter „Funktionseinstellung“ (Englisch „Task Parameters“).</p>
+    <h2>Tasten</h2>
+    <div class="switches" id="keysSwitch"></div>
+    <p id="keysText" role="status"></p>
     <details id="protocol"><summary>Verbindungsprotokoll</summary><button id="copyLog">Kopieren</button><pre id="log"></pre><pre id="logValues"></pre></details>
   </details>
   <details class="group" id="updates" hidden><summary>Updates<span>Neue Versionen suchen</span></summary>
@@ -121,16 +127,17 @@
     <p id="about">Entwickelt von Sandwerk42 mit Claude, der KI von Anthropic. Ladewurm ist ein privates Projekt und kein Produkt von Anthropic.</p>
     <h2>Testversion</h2>
     <p>Getestet mit: SkyRC D200neo, Modell 100196, Hardware 1.00, Firmware 3.26. Andere Geräte und Versionen sind nicht geprüft.</p>
-    <p>Am echten Ladegerät geprüft: Verbinden, Live-Daten, Balance-Laden auf Seite A und B, auch mit gesenkter Zielspannung, beide Seiten gleichzeitig, Lagern, Stopp, eigene Stoppgrenze, Widerstand messen auf Seite A, NiMH laden und entladen auf Seite A, Seite A von NiMH auf LiIon oder LiPo umstellen.</p>
+    <p>Am echten Ladegerät geprüft: Verbinden, Live-Daten, Balance-Laden auf Seite A und B, auch mit gesenkter Zielspannung, beide Seiten gleichzeitig, Lagern, Stopp, eigene Stoppgrenze, Erinnerung und Stoppmeldung bei dunklem Bildschirm, Widerstand messen auf Seite A, NiMH laden und entladen auf Seite A, Seite A von NiMH auf LiIon oder LiPo umstellen, Tasten am Ladegerät freigeben.</p>
     <p>Gedruckte QR-Codes ab 10 mm geprüft: Tintenstrahldrucker auf normalem Papier, gescannt mit Samsung Galaxy S10 und S22 Ultra.</p>
     <p>SkyRC-Aufkleber mitbenutzen: bisher nur mit einem Aufkleber geprüft, noch nicht auf einem echten Handy.</p>
-    <p>Noch nicht geprüft: Laden ohne Balance, Lithium-Akkus entladen, NiCd und Pb, Erinnerung.</p>
+    <p>Noch nicht geprüft: Laden ohne Balance, Lithium-Akkus entladen, NiCd und Pb.</p>
     <h2>Quellen und Dank</h2>
     <p>Ohne diese offenen Projekte gäbe es Ladewurm nicht:</p>
     <ul id="credits">
       <li>ha-skyrc: Beschreibung der Bluetooth-Befehle und Antworten</li>
       <li>SkyCharger: Fehlercodes, Gerätedaten und Werte für den geschätzten Ladestand</li>
       <li>pyskyrc: Startbefehle für NiMH, NiCd und Pb</li>
+      <li>ha-skyrc-q200neo: Befehl zum Freigeben der Tasten</li>
       <li>jsQR: liest die QR-Codes</li>
       <li>qrcode-generator: erzeugt die QR-Codes</li>
     </ul>

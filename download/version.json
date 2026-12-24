@@ -1,7 +1,7 @@
 {
-  "versionCode": 34,
-  "versionName": "0.31.3",
-  "notes": "New: own stop limit in mAh, reminder to check the battery, tidier options, a question if the battery type may be wrong, switching a side from NiMH to lithium, better charts, voltage stop for NiMH and NiCd, sources and licenses.",
-  "notesDe": "Neu: eigene Stoppgrenze in mAh, Erinnerung zum Nachsehen, aufgeräumte Optionen, Rückfrage bei womöglich falschem Akkutyp, Umstellen einer Seite von NiMH auf Lithium, besserer Verlauf, Spannungsstopp für NiMH und NiCd, Quellen und Lizenzen.",
-  "sha256": "15f1fce7ad83e637e2620e2b73792abd9b1f97510af03b426b8519ec67a0fbf2"
+  "versionCode": 37,
+  "versionName": "0.32.2",
+  "notes": "New: show the charger's own limits, use the buttons on the charger while the app is connected, runs started at the charger are recognized.",
+  "notesDe": "Neu: eigene Grenzen des Ladegeräts anzeigen, Tasten am Ladegerät trotz Verbindung benutzen, am Ladegerät gestartete Vorgänge werden erkannt.",
+  "sha256": "ca100edf2f6d4e7473bac8d2077d30b3bd00b2432a568207076d8017a85272da"
 }

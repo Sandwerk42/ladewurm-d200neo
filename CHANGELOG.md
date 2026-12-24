@@ -4,6 +4,12 @@
 
 The app shows a short note for each update. This page lists all public versions, newest first.
 
+## 0.32.2 (2026-12-24)
+
+- New under "Options", "Charger": the charger's own limits "Safety Timer" and "Max. Capacity" are shown. The app only reads them.
+- New, off by default: the buttons on the charger can be released while the app is connected. Its Bluetooth symbol then keeps changing between red and blue.
+- If a new run is started on the charger itself, the app no longer shows the battery and the limits of the previous run.
+
 ## 0.31.3 (2026-12-24)
 
 - Fixed: if a side is set to NiMH, NiCd or Pb on the charger, it sends the cells of the other side. The app showed them and used them for its checks. It now ignores them, reads the set battery type right before every start and does not start if both sides report exactly the same cells.
@@ -44,7 +50,7 @@ The app shows a short note for each update. This page lists all public versions,
 - Current and target voltage for the next start are now directly above the start button, with minus and plus. They apply to that run only.
 - The app shows an approximate charge level in percent. It is estimated from the cell voltage, because the charger does not send one. There is no estimate for LiHV.
 
-There were no public versions 0.20 to 0.24 and 0.28 to 0.31.2.
+There were no public versions 0.20 to 0.24 and 0.28 to 0.31.2, and 0.32 to 0.32.1.
 
 ## 0.19 (2026-12-22)
 
@@ -90,6 +96,12 @@ There was no public version 0.17.
 
 Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlichen Versionen, die neueste zuerst.
 
+### 0.32.2 (24.12.2026)
+
+- Neu unter „Optionen“, „Ladegerät“: Die eigenen Grenzen des Ladegeräts „Safety Timer“ und „Max Kapazität“ werden angezeigt. Die App liest sie nur.
+- Neu, zuerst ausgeschaltet: Die Tasten am Ladegerät lassen sich freigeben, während die App verbunden ist. Das Bluetooth-Symbol wechselt dann ständig zwischen Rot und Blau.
+- Startet man am Ladegerät selbst einen neuen Vorgang, zeigt die App nicht mehr Akku und Grenzen des letzten Vorgangs.
+
 ### 0.31.3 (24.12.2026)
 
 - Behoben: Steht eine Seite am Ladegerät auf NiMH, NiCd oder Pb, schickt es die Zellen der anderen Seite mit. Die App hat sie angezeigt und für ihre Prüfungen benutzt. Jetzt beachtet sie diese Werte nicht mehr, liest vor jedem Start den eingestellten Akkutyp und startet nicht, wenn beide Seiten genau dieselben Zellen melden.
@@ -130,7 +142,7 @@ Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlic
 - Strom und Zielspannung für den nächsten Start stehen jetzt direkt über dem Startknopf, mit Minus und Plus. Sie gelten nur für diesen Vorgang.
 - Die App zeigt den ungefähren Ladestand in Prozent. Er ist aus der Zellspannung geschätzt, denn das Ladegerät schickt keinen. Für LiHV gibt es keine Schätzung.
 
-Öffentliche Versionen 0.20 bis 0.24 und 0.28 bis 0.31.2 gab es nicht.
+Öffentliche Versionen 0.20 bis 0.24 und 0.28 bis 0.31.2 und 0.32 bis 0.32.1 gab es nicht.
 
 ### 0.19 (22.12.2026)
 

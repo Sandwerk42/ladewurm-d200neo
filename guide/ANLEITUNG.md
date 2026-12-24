@@ -83,6 +83,7 @@ Beim Laden von NiMH und NiCd stoppt die App den Vorgang, wenn mehr als 1,85 V je
 - Du siehst Spannung, Strom, geladene Menge, jede Zelle und den Verlauf. Restzeit und Ladestand sind geschätzt.
 - Der rote Knopf „Stopp“ beendet den Vorgang.
 - Trennst du die Verbindung, lädt das Ladegerät allein weiter.
+- Das Ladegerät hat eigene Grenzen für Zeit und Menge, „Safety Timer“ und „Max Kapazität“ (Englisch „Max. Capacity“). Sie wirken auch ohne Handy. Die App zeigt sie unter „Optionen“, „Ladegerät“, ändern kannst du sie nur am Gerät unter „Funktionseinstellung“ (Englisch „Task Parameters“).
 
 **Innenwiderstand:** Tippe auf „Widerstand messen“, solange nichts läuft. Das dauert etwa 6 Sekunden. Je kleiner der Wert, desto besser. Wichtig ist der Vergleich mit früheren Messungen und zwischen den Zellen.
 
@@ -109,7 +110,7 @@ Die App sucht selbst nach neuen Versionen. Unter „Optionen“ kannst du auch s
 |---|---|
 | Kein Ladegerät gefunden | Bluetooth einschalten, SkyRC-App schließen, näher herangehen. |
 | Verbunden, aber keine Daten | USB-Kabel zwischen Ladegerät und PC abziehen. |
-| Das Ladegerät reagiert nicht auf seine eigenen Tasten | Solange die App verbunden ist, ist es gesperrt. Tippe in der App auf „Trennen“. |
+| Das Ladegerät reagiert nicht auf seine eigenen Tasten | Solange die App verbunden ist, ist es gesperrt. Tippe in der App auf „Trennen“ oder schalte unter „Optionen“, „Ladegerät“ die Freigabe der Tasten ein. Das Bluetooth-Symbol am Ladegerät wechselt dann ständig zwischen Rot und Blau, das ist normal. |
 | Der Gerätecode passt nicht | Der richtige Code steht jetzt auf dem Display des Ladegeräts. |
 | Balancer-Stecker versetzt oder ohne Kontakt | Stecker abziehen und gerade wieder einstecken, das schwarze Kabel an die Minus-Seite. |
 | Kein LiPo-Start, weil die Seite noch auf NiMH, NiCd oder Pb steht | Das Ladegerät misst dann keine Zellen. Tippe beim Akku auf „Seite A auf LiPo umstellen“, danach startest du wie gewohnt. |

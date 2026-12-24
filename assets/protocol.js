@@ -4,7 +4,7 @@ if (typeof require !== 'undefined') Object.assign(globalThis, require('./texts.j
 // Grundlage: PROTOCOL.md aus lightheaded/ha-skyrc und die D200-Nex-Daten aus sidhantgoel/SkyCharger.
 // Das Ladegerät prüft Startwerte selbst kaum. Deshalb gilt: nur startFrame() darf Startbefehle bauen.
 
-const COMMAND = { STATUS: 0x55, PROGRAM: 0x5f, MEASURE: 0x58, START: 0x05, STOP: 0xfe };
+const COMMAND = { STATUS: 0x55, PROGRAM: 0x5f, MEASURE: 0x58, START: 0x05, STOP: 0xfe, SETTINGS: 0x5a, KEYS: 0x06 };
 const SIDES = { A: 1, B: 2 };
 // Namen wie im Menü des Ladegeräts. Die Texte hier sind Schlüssel für t().
 const MODES = {
@@ -70,6 +70,11 @@ const statusFrame = side => frame(COMMAND.STATUS, [SIDES[side]]);
 // Diese Abfrage enthält den vierstelligen Gerätecode, jede Ziffer als eigenes Byte.
 // Bei falschem Code blendet das Ladegerät den richtigen auf seinem Display ein.
 const programFrame = (side, code) => frame(COMMAND.PROGRAM, [SIDES[side], ...[...code].map(Number)]);
+// Eigene Einstellungen des Ladegeräts. Sie gelten für beide Seiten, die App liest sie nur.
+const settingsFrame = () => frame(COMMAND.SETTINGS, [SIDES.A]);
+// Jeder Befehl sperrt die Tasten am Ladegerät für etwa 20 Sekunden, dieser gibt sie wieder frei. Gefunden von
+// stefanconea/ha-skyrc-q200neo, dort am Q200neo geprüft.
+const freeKeysFrame = () => frame(COMMAND.KEYS, [SIDES.A, 0]);
 const validCode = code => /^\d{4}$/.test(code);
 const codeAccepted = f => f[12] === 1;
 const measureFrame = side => frame(COMMAND.MEASURE, [SIDES[side]]);
@@ -364,6 +369,12 @@ function parseProgram(f) {
 /** Name des eingestellten Akkutyps, wenn das Ladegerät dabei den Balancer-Stecker nicht ausliest. Sonst leer. */
 const typeWithoutCells = f => ({ 4: 'NiMH', 5: 'NiCd', 6: 'Pb', 7: 'Pb' })[f[5]] || '';
 
+/** Zeit- und Mengengrenze des Ladegeräts, 0 heißt aus. null, wenn die Antwort nicht wie beim Q200neo aufgebaut ist. */
+function parseSettings(f) {
+  if (f.length < 12 || f[5] > 1 || f[8] > 1) return null;
+  return { minutes: f[5] ? f[6] * 256 + f[7] : 0, mah: f[8] ? f[9] * 256 + f[10] : 0 };
+}
+
 const canStart = status => [STATE.IDLE, STATE.DONE, STATE.READY].includes(status.state);
 
 /** true, wenn für diesen Akku Zellspannungen fehlen, weil die Seite am Ladegerät noch auf NiMH, NiCd oder Pb steht. */
@@ -495,7 +506,9 @@ function withoutPrivate(text) {
 
 /** Andere Antworten könnten eine Seriennummer enthalten, von ihnen steht nur der Anfang im Protokoll. */
 function loggedAnswer(f) {
-  const harmless = [COMMAND.START, COMMAND.STOP, COMMAND.PROGRAM, COMMAND.MEASURE].includes(f[2]);
+  const harmless = [COMMAND.START, COMMAND.STOP, COMMAND.PROGRAM, COMMAND.MEASURE, COMMAND.KEYS].includes(f[2]);
+  // Was hinter den bekannten Einstellungen steht, ist nicht erforscht.
+  if (f[2] === COMMAND.SETTINGS) return hexText(f.slice(0, 11)) + ' …';
   return harmless ? hexText(f) : hexText(f.slice(0, 3)) + ' …';
 }
 
@@ -698,5 +711,5 @@ function keyPoints(points) {
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { program, chargeLimit, ownLimit, OWN_LIMIT_MIN, supports, runPlan, secondsLeft, secondsToLimit, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, typeDoubt, batteryProblems, FrameReader, toQrText, fromQrText, stickerNumber, stickersOf, setStickers, axisTicks, withoutGaps, voltageGuard, keyPoints, typeWithoutCells, needsSwitch, switchBlockers, switchBattery };
+  module.exports = { program, chargeLimit, ownLimit, OWN_LIMIT_MIN, supports, runPlan, secondsLeft, secondsToLimit, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, settingsFrame, parseSettings, freeKeysFrame, parseStatus, programMatches, startBlockers, typeDoubt, batteryProblems, FrameReader, toQrText, fromQrText, stickerNumber, stickersOf, setStickers, axisTicks, withoutGaps, voltageGuard, keyPoints, typeWithoutCells, needsSwitch, switchBlockers, switchBattery };
 }

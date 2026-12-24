@@ -83,6 +83,7 @@ When charging NiMH and NiCd, the app stops the run if there is more than 1.85 V 
 - You see voltage, current, charged amount, each cell and the history. Time left and charge level are estimates.
 - The red "Stop" button ends the run.
 - If you disconnect, the charger carries on by itself.
+- The charger has its own limits for time and amount, "Safety Timer" and "Max. Capacity". They also work without the phone. The app shows them under "Options", "Charger". You can only change them on the charger under "Task Parameters".
 
 **Internal resistance:** Tap "Measure resistance" while nothing is running. It takes about 6 seconds. Lower is better. What matters is the comparison with earlier measurements and between the cells.
 
@@ -109,7 +110,7 @@ The app looks for new versions by itself. In the options you can also search rig
 |---|---|
 | No charger found | Turn on Bluetooth, close the SkyRC app, move closer. |
 | Connected, but no data | Unplug the USB cable between charger and PC. |
-| The charger does not react to its own buttons | It is locked while the app is connected. Tap "Disconnect" in the app. |
+| The charger does not react to its own buttons | It is locked while the app is connected. Tap "Disconnect" in the app, or turn on releasing the buttons under "Options", "Charger". The Bluetooth symbol on the charger then keeps changing between red and blue. That is normal. |
 | The device code does not match | The correct code is now on the charger's display. |
 | Balance plug shifted or without contact | Unplug it and plug it back in straight, with the black wire on the minus side. |
 | A LiPo does not start because the side is still set to NiMH, NiCd or Pb | The charger does not measure cells then. Tap "Switch side A to LiPo" on the battery page, then start as usual. |

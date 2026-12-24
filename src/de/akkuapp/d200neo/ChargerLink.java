@@ -41,6 +41,8 @@ class ChargerLink {
     private static final int QUERY_STATUS = 0x55;
     private static final int QUERY_PROGRAM = 0x5f;
     private static final int QUERY_CELLS = 0x58;
+    private static final int QUERY_SETTINGS = 0x5a;
+    private static final int KEYS = 0x06;
     private static final int START = 0x05;
     private static final int STOP = 0xfe;
 
@@ -210,6 +212,9 @@ class ChargerLink {
         if (f.length < 5 || f[0] != 0x0f || f[1] != f.length - 2 || (f[3] != 1 && f[3] != 2)) return false;
         int command = f[2] & 0xff;
         if (command == QUERY_STATUS || command == QUERY_PROGRAM || command == QUERY_CELLS || command == STOP) return true;
+        // Einstellungen nur lesen, Tasten nur freigeben.
+        if (command == QUERY_SETTINGS) return f.length == 5;
+        if (command == KEYS) return f.length == 6 && f[4] == 0;
         if (command != START || f.length != 20) return false;
         if (f[4] >= 4 && f[4] <= 6) return isAllowedPack(f);
         if (f[4] < 0 || f[4] > 3 || f[5] < 1 || f[5] > 6 || f[8] < 0 || f[8] > 20 || f[17] != 0 || f[18] != 0) return false;

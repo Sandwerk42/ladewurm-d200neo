@@ -181,3 +181,4 @@ button.side:not([aria-pressed=true]){background:none}
 .group .choice.three button{font-size:14px;padding:8px 0}
 #credits{margin:8px 0;padding-left:20px}
 #credits li{margin-bottom:6px;overflow-wrap:anywhere}
+dl.pair{grid-template-columns:1fr 1fr;margin:8px 0}

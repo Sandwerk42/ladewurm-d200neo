@@ -39,6 +39,7 @@ class RunWatch {
     private static final int STATUS = 0x55;
     private static final int START = 0x05;
     private static final int STOP = 0xfe;
+    private static final byte KEYS = 0x06;
     private static final int WORKING = 1;
     private static final int STATE_DONE = 3;
     private static final int STATE_ERROR = 4;
@@ -94,6 +95,9 @@ class RunWatch {
     final Side[] sides = {new Side(), new Side()};
     private final Output output;
     private byte[] buffer = new byte[0];
+    /** Nach jeder eigenen Abfrage die Tasten am Ladegerät wieder freigeben. */
+    boolean freeKeys;
+    private boolean asked;
     private boolean connected;
     private boolean lostReported;
     private long lostAt;
@@ -183,6 +187,8 @@ class RunWatch {
         int number = f[3] - 1;
         Side side = sides[number];
         side.seenAt = now;
+        if (asked && freeKeys) output.send(new byte[] {0x0f, 4, KEYS, 1, 0, KEYS + 1});
+        asked = false;
         int state = f[4];
         if (state == WORKING || state == STATE_DONE) {
             side.mah = word(f, 5);
@@ -300,6 +306,7 @@ class RunWatch {
             int number = last(sides[0]) <= last(sides[1]) ? 0 : 1;
             if (now - last(sides[number]) < QUIET_MS) return;
             sides[number].askedAt = now;
+            asked = true;
             output.send(statusFrame(number));
             return;
         }

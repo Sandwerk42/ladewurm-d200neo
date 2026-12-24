@@ -444,3 +444,15 @@ test('fragt nach, wenn die Spannung auch zu einem Akkutyp mit niedrigerer Endspa
   assert.equal(doubt('LiHV', 4190, 'storage') + doubt('LiHV', 4050) + doubt('LiHV', 4300) + doubt('LiPo', 4190) + doubt('LiFe', 3300), '');
   assert.equal(p.typeDoubt(sixCells, [], 'charge'), '');
 });
+
+test('Einstellungen des Ladegeräts lesen und Tasten freigeben', () => {
+  assert.equal(hex(p.settingsFrame()), '0f 03 5a 01 5b');
+  assert.equal(hex(p.freeKeysFrame()), '0f 04 06 01 00 07');
+  const reply = (...values) => [0x0f, 34, 0x5a, 1, 0, ...values, ...Array(24).fill(0)];
+  assert.deepEqual(p.parseSettings(reply(1, 0, 120, 1, 0x13, 0x88)), { minutes: 120, mah: 5000 });
+  assert.deepEqual(p.parseSettings(reply(0, 0, 120, 0, 0x13, 0x88)), { minutes: 0, mah: 0 });
+  assert.equal(p.parseSettings(reply(7, 0, 120, 1, 0x13, 0x88)), null);
+  assert.equal(p.parseSettings([0x0f, 3, 0x5a, 1, 0x5b]), null);
+  assert.equal(p.loggedAnswer([0x0f, 4, 6, 0, 1, 7]), '0f 04 06 00 01 07');
+  assert.equal(p.loggedAnswer(reply(1, 0, 120, 1, 0x13, 0x88, 0x77)), '0f 22 5a 01 00 01 00 78 01 13 88 …');
+});

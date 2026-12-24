@@ -222,6 +222,16 @@ public class RunWatchTest {
         t.expect("fragt auch die andere Seite", "ask2");
 
         t = running(A);
+        t.watch.freeKeys = true;
+        t.read(A, 1);
+        t.expect("fragt die Oberfläche selbst, gibt sie auch die Tasten frei");
+        t.pass(10);
+        t.events.clear();
+        t.read(A, 1);
+        t.read(A, 1);
+        t.expect("Tasten nach eigener Abfrage einmal frei", "ask1");
+
+        t = running(A);
         t.watch.onDisconnected(t.now);
         t.pass(5);
         t.expect("verbindet neu", "reconnect");

@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join(' ');
 const POLL_MS = 500;
+const RELAXED_POLL_MS = 1500;
 const ANSWER_MS = 2500;
 
 // ---------- Speicher ----------
@@ -46,7 +47,7 @@ const DISPLAYS = [
   ['labels', 'QR-Codes drucken und speichern'],
   ['protocol', 'Verbindungsprotokoll'],
 ];
-const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, notes: true, ownLimit: false, remind: false, remindMinutes: 15, labelMm: 28, labelText: true, ...load('optionen.v1', {}) };
+const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, notes: true, ownLimit: false, remind: false, remindMinutes: 15, freeKeys: false, labelMm: 28, labelText: true, ...load('optionen.v1', {}) };
 const shown = key => !options.hidden.includes(key);
 
 function applyTheme() {
@@ -115,9 +116,10 @@ function sendNoteTexts() {
     error: t('Fehler: {0}'),
     errorCode: t('Fehlercode {0}'),
     ended: t('Beendet: {0}'),
-    endedText: t('Das Ladegerät hat aufgehört, aber nicht „fertig“ gemeldet. Bitte dort nachsehen.'),
+    endedText: t('Das Ladegerät hat aufgehört, aber nicht „fertig“ gemeldet. Vielleicht hat jemand dort gestoppt, sonst bitte nachsehen.'),
     stopped: t('Gestoppt: {0}'),
     look: t('Bitte am Ladegerät nachsehen.'),
+    freeKeys: options.freeKeys,
     remindMinutes: options.remind ? options.remindMinutes : 0,
     remind: t('Zeit zum Nachsehen'),
     limitText: t(LIMIT_TEXT),
@@ -198,6 +200,9 @@ function openOptions() {
   $('remindChoice').replaceChildren(...REMIND_MINUTES.map(minutes => optionButton('remindMinutes', minutes, t('{0} min', minutes), sendNoteTexts)));
   // Stoppen kann nur die Android-App.
   $('ownLimit').hidden = !canNotify;
+  $('keysSwitch').replaceChildren(toggle('freeKeys', t('Tasten am Ladegerät freigeben'), () => { keysFailed = 0; keysAnswer = ''; if (options.freeKeys) log(t('gesendet {0}', hex(freeKeysFrame()))); sendNoteTexts(); renderSettings(); }));
+  settingsRead = false;
+  renderSettings();
   $('ownLimitSwitch').replaceChildren(toggle('ownLimit', t('Eigene Stoppgrenze in mAh')));
   renderNotes();
   $('optionsHint').textContent = '';
@@ -293,6 +298,10 @@ function disconnected() {
   measuring?.resolve(null);
   programs.A = programs.B = null;
   setTo.A = setTo.B = null;
+  settings = null;
+  settingsRead = false;
+  keysFailed = 0;
+  renderSettings();
   // Nach dem Trennen kennt Android die Lademenge nicht mehr, deshalb muss sie neu geschickt werden.
   sharedInfo.A = sharedInfo.B = '';
   codeKnown = false;
@@ -322,11 +331,12 @@ let queue = Promise.resolve();
 function onBytes(bytes) {
   for (const frame of reader.push(bytes)) {
     // Laufende Abfragen würden das Protokoll füllen.
-    if (!(waiting?.quiet && waiting.command === frame[2]) && frame[2] !== COMMAND.STATUS) log(t('empfangen {0}', loggedAnswer(frame)));
+    if (!(waiting?.quiet && waiting.command === frame[2]) && ![COMMAND.STATUS, COMMAND.KEYS].includes(frame[2])) log(t('empfangen {0}', loggedAnswer(frame)));
     if (frame[2] === COMMAND.PROGRAM && (frame[10] || frame[11])) firmware = `${frame[10]}.${String(frame[11]).padStart(2, '0')}`;
     if (frame[2] === COMMAND.MEASURE) { if (measuring && SIDES[measuring.side] === frame[3]) measuring.resolve(frame); continue; }
-    // Bestätigungen für Start und Stopp nennen nicht immer die Seite.
-    const isAck = frame[2] === COMMAND.START || frame[2] === COMMAND.STOP;
+    // Bestätigungen für Start, Stopp und Tasten nennen nicht immer die Seite.
+    const isAck = [COMMAND.START, COMMAND.STOP, COMMAND.KEYS].includes(frame[2]);
+    if (frame[2] === COMMAND.KEYS) logKeys(frame);
     if (waiting && waiting.command === frame[2] && (isAck || waiting.side === frame[3])) waiting.resolve(frame);
   }
 }
@@ -337,7 +347,7 @@ function request(frame, quiet = false) {
     const finish = result => { clearTimeout(timer); waiting = null; resolve(result); };
     const timer = setTimeout(() => finish(null), ANSWER_MS);
     waiting = { command: frame[2], side: frame[3], quiet, resolve: finish };
-    if (!quiet && frame[2] !== COMMAND.STATUS) log(t('gesendet {0}', hex(frame)));
+    if (!quiet && ![COMMAND.STATUS, COMMAND.KEYS].includes(frame[2])) log(t('gesendet {0}', hex(frame)));
     Promise.resolve(link.send(frame)).catch(error => { log(t('Senden: {0}', error.message)); finish(null); });
   }));
   queue = answer.catch(() => {});
@@ -379,6 +389,18 @@ async function checkCode() {
   }
 }
 
+/** Hat am Ladegerät selbst ein neuer Vorgang begonnen, gehören Akku und Grenzen des letzten nicht dazu. */
+function forgetOldJob(side, before) {
+  const job = jobs[side];
+  const now = status[side];
+  if (!job || now?.state !== STATE.WORKING || Date.now() - job.at <= 15000) return;
+  // Der Vergleichswert muss aus dem Vorgang der App stammen und nicht noch von dem davor.
+  const restarted = before && before.at - job.at > 15000 && now.seconds < before.seconds && now.capacity <= before.capacity;
+  if (!job.over && !restarted) return;
+  delete jobs[side];
+  save('jobs.v1', jobs);
+}
+
 const otherSide = side => side === 'A' ? 'B' : 'A';
 const sentCells = { A: [], B: [] }; // Zellen aus der Antwort, bevor fremde aussortiert sind.
 
@@ -401,19 +423,20 @@ function withOwnCells(side, s) {
 async function readStatus(side) {
   const answer = await request(statusFrame(side));
   const before = status[side];
-  status[side] = answer ? parseStatus(answer) : null;
+  status[side] = answer ? { ...parseStatus(answer), at: Date.now() } : null;
   if (status[side]) status[side] = withOwnCells(side, status[side]);
   // Läuft die Zeit rückwärts, hat ein neuer Vorgang begonnen.
   if (before && status[side]?.seconds < before.seconds) programs[side] = null;
   remember(side, status[side]);
-  shareRunInfo(side);
   // Ohne Akku gelten die Werte nicht mehr, es könnte danach ein anderer angesteckt werden.
   if (status[side] && (!status[side].cells.length || status[side].wiring)) resistances[side] = null;
+  forgetOldJob(side, before);
   const job = jobs[side];
   // Kurz nach dem Start meldet das Ladegerät noch „bereit“. Erst danach gilt der Vorgang als beendet.
   if (job && status[side]?.state === STATE.IDLE && Date.now() - job.at > 15000) { delete jobs[side]; save('jobs.v1', jobs); }
   // Merkt sich das Ende, damit der Akku auch ohne Verbindung löschbar ist.
   else if (job && !job.over && [STATE.DONE, STATE.ERROR].includes(status[side]?.state) && Date.now() - job.at > 15000) { job.over = true; save('jobs.v1', jobs); }
+  shareRunInfo(side);
   render();
   return status[side];
 }
@@ -465,8 +488,8 @@ async function readProgram(side) {
   const answer = await request(programFrame(side, chargerCode()));
   programs[side] = { ...(answer ? parseProgram(answer) : {}), next: Date.now() + 30000 };
   // Läuft etwas anderes, als die App gestartet hat, gehört der gemerkte Akku nicht dazu.
-  const { mode } = programs[side];
-  if (answer && jobs[side] && jobs[side].mode !== mode) { delete jobs[side]; save('jobs.v1', jobs); }
+  const { mode, type } = programs[side];
+  if (answer && jobs[side] && (jobs[side].mode !== mode || jobs[side].type && jobs[side].type !== type)) { delete jobs[side]; save('jobs.v1', jobs); }
   render();
 }
 
@@ -510,6 +533,49 @@ async function tell(text) {
   await ask(text, '');
 }
 
+// ---------- Einstellungen und Tasten des Ladegeräts ----------
+
+let settings = null; // Eigene Grenzen des Ladegeräts, null solange unbekannt.
+let settingsRead = false;
+
+/** Liest die eigenen Grenzen je Verbindung und bei jedem Öffnen der Optionen, denn sie lassen sich am Gerät ändern. */
+async function readSettings() {
+  if (busy || settingsRead) return;
+  settingsRead = true;
+  const answer = await request(settingsFrame());
+  settings = answer && parseSettings(answer);
+  renderSettings();
+}
+
+let keysFailed = 0; // Wie oft hintereinander keine Antwort kam.
+let keysAnswer = ''; // Letzte Antwort im Protokoll, gleiche würden es füllen.
+
+function logKeys(frame) {
+  if (hex(frame) === keysAnswer) return;
+  keysAnswer = hex(frame);
+  log(t('empfangen {0}', loggedAnswer(frame)));
+}
+
+async function freeKeys() {
+  if (!options.freeKeys || busy || measuring || stopping.size) return;
+  if (keysFailed >= 3) {
+    // Ohne Antwort zu warten hielte die Abfragen auf. Der Befehl kann trotzdem wirken.
+    await link.send(freeKeysFrame());
+    await wait(100);
+    return;
+  }
+  keysFailed = await request(freeKeysFrame()) ? 0 : keysFailed + 1;
+  if (keysFailed === 3) { log(t('Das Ladegerät bestätigt die Freigabe nicht. Probier trotzdem, ob die Tasten gehen.')); renderSettings(); }
+}
+
+function renderSettings() {
+  const value = (number, unit) => !connected ? '–' : !settings ? t('unbekannt') : number ? `${number} ${unit}` : t('aus');
+  $('safetyTimer').textContent = value(settings?.minutes, 'min');
+  $('maxCapacity').textContent = value(settings?.mah, 'mAh');
+  $('keysText').textContent = options.freeKeys && keysFailed >= 3 ? t('Das Ladegerät bestätigt die Freigabe nicht. Probier trotzdem, ob die Tasten gehen.')
+    : t('Normalerweise sperrt das Ladegerät seine Tasten, solange die App verbunden ist. Mit der Freigabe wechselt sein Bluetooth-Symbol ständig zwischen Rot und Blau, das ist normal.');
+}
+
 let polling = false;
 async function poll() {
   if (polling) return;
@@ -527,11 +593,14 @@ async function poll() {
         await readSetType('A');
         await readSetType('B');
         $('silent').hidden = !connected || Boolean(status.A || status.B);
+        if (codeKnown) await readSettings();
+        await freeKeys();
       } catch (error) {
         // Weiter abfragen, sonst bliebe eine veraltete Anzeige stehen.
         log(t('Abfrage: {0}', error.message));
       }
-      await wait(POLL_MS);
+      // Jede Abfrage sperrt die Tasten kurz. Seltener fragen lässt mehr Zeit zum Drücken.
+      await wait(options.freeKeys ? RELAXED_POLL_MS : POLL_MS);
     }
   } finally {
     polling = false;

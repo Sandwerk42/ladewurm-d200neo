@@ -307,6 +307,7 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
         } catch (JSONException broken) {
             texts = new JSONObject();
         }
+        watch.freeKeys = texts.optBoolean("freeKeys", false);
         if (texts.length() == 0) return;
         // Vorhandene Kanäle bekommen so nur den neuen Namen, eigene Einstellungen bleiben.
         addChannel(RUN_CHANNEL, text("runChannel"), NotificationManager.IMPORTANCE_LOW);
