@@ -29,9 +29,11 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
 
     static final int RUN_NOTE = 1;
     private static final int LOST_NOTE = 2;
+    private static final int REMIND_NOTE = 3;
     private static final int RESULT_NOTE = 10; // plus Nummer der Seite
     private static final String RUN_CHANNEL = "run";
     private static final String RESULT_CHANNEL = "result";
+    private static final String REMIND_CHANNEL = "remind";
     private static final long TICK_MS = 5000;
     private static final long WAKE_MS = 60000;
 
@@ -52,6 +54,8 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
     private final PowerManager.WakeLock wake;
     private final String[] labels = {"", ""};
     private final long[] finishAt = {0, 0};
+    /** Wann zuletzt ans Nachsehen erinnert wurde oder der Vorgang begonnen hat. */
+    private long remindedAt;
     private JSONObject texts = new JSONObject();
     private Page page;
     private boolean visible;
@@ -86,7 +90,7 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
         if (page != old) return;
         page = null;
         visible = false;
-        if (!watch.anyRunning() || !enabled()) disconnect();
+        if (!watch.anyRunning() || !watching()) disconnect();
     }
 
     void scan() {
@@ -118,16 +122,27 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
 
     /** Alle Texte der Meldungen in der gewählten Sprache. Sie müssen einen Neustart durch Android überstehen. */
     void setTexts(String json) {
+        int before = remindMinutes();
         memory.edit().putString("texts", json).apply();
         readTexts(json);
-        if (!enabled()) stopKeepingAlive();
+        // Neuer Abstand mitten im Vorgang: ab jetzt zählen, sonst käme sofort eine Erinnerung.
+        if (remindMinutes() != before) remindedAt = now();
+        if (!watching()) stopKeepingAlive();
         else if (watch.anyRunning()) keepAlive();
     }
 
-    void setRunInfo(int side, String label, long finish, int limitMah) {
+    void setRunInfo(int side, String label, long finish, int limitMah, boolean ownLimit, int highMv, int jumpMv) {
         watch.sides[side].limitMah = limitMah;
+        watch.sides[side].ownLimit = ownLimit;
+        watch.sides[side].highMv = highMv;
+        watch.sides[side].jumpMv = jumpMv;
         labels[side] = label;
         finishAt[side] = finish;
+        if (watch.guardsLimit()) keepAlive();
+    }
+
+    String history(int side) {
+        return watch.history(side);
     }
 
     boolean notesAllowed() {
@@ -170,18 +185,35 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
             watch.tick(now());
             if (!watch.anyRunning()) return;
             keepAwake();
-            if (enabled()) post(RUN_NOTE, runNote());
+            if (watching()) post(RUN_NOTE, runNote());
+            remind();
             main.postDelayed(this, TICK_MS);
         }
     };
 
+    private int remindMinutes() {
+        return enabled() ? texts.optInt("remindMinutes", 0) : 0;
+    }
+
+    /** Erinnert in festen Abständen ans Nachsehen. Fehlt die Verbindung, gibt es dafür eine eigene Meldung. */
+    private void remind() {
+        int minutes = remindMinutes();
+        if (minutes <= 0 || watch.isLost() || now() - remindedAt < minutes * 60000L) return;
+        remindedAt = now();
+        // Zuerst weg damit, sonst meldet sich Android bei derselben Nummer womöglich nicht noch einmal.
+        notes.cancel(REMIND_NOTE);
+        String values = runLines(true);
+        post(REMIND_NOTE, note(REMIND_CHANNEL).setContentTitle(text("remind")).setContentText(values)
+                .setStyle(new Notification.BigTextStyle().bigText(values)).setAutoCancel(true).build());
+    }
+
     /** Läuft von selbst ab, falls die App hängen bleibt. */
     private void keepAwake() {
-        if (enabled()) wake.acquire(WAKE_MS);
+        if (watching()) wake.acquire(WAKE_MS);
     }
 
     private void keepAlive() {
-        if (!enabled()) return;
+        if (!watching()) return;
         keepAwake();
         try {
             context.startService(new Intent(context, RunService.class).setAction("run"));
@@ -199,6 +231,8 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
     @Override
     public void started(int side) {
         notes.cancel(RESULT_NOTE + side);
+        // Läuft die andere Seite schon, bleibt deren Abstand.
+        if (!watch.sides[1 - side].running) remindedAt = now();
         main.removeCallbacks(tick);
         main.postDelayed(tick, TICK_MS);
         keepAlive();
@@ -215,9 +249,11 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
             if (!visible) result(RESULT_NOTE + side, fill(text("stopped"), label), text("look"));
             return;
         }
-        if (how == RunWatch.LIMIT) {
-            result(RESULT_NOTE + side, fill(text("stopped"), label), text("limitText"));
-            if (page != null) page.onLinkEvent("limit", side == 0 ? "A" : "B", "");
+        if (how == RunWatch.LIMIT || how == RunWatch.OWN_LIMIT || how == RunWatch.VOLTAGE) {
+            String reason = how == RunWatch.LIMIT ? "limit" : how == RunWatch.OWN_LIMIT ? "ownLimit" : "voltage";
+            String mah = "" + watch.sides[side].mah;
+            result(RESULT_NOTE + side, fill(text("stopped"), label), fill(text(reason + "Text"), mah));
+            if (page != null) page.onLinkEvent(reason, side == 0 ? "A" : "B", mah);
             return;
         }
         RunWatch.Side values = watch.sides[side];
@@ -234,6 +270,12 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
     }
 
     @Override
+    public void stopFailed(int side) {
+        result(RESULT_NOTE + side, label(side), text("stopFailed"));
+        if (page != null) page.onLinkEvent("stopFailed", side == 0 ? "A" : "B", "");
+    }
+
+    @Override
     public void lost() {
         result(LOST_NOTE, text("lost"), text("lostText"));
     }
@@ -246,6 +288,7 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
     @Override
     public void idle() {
         main.removeCallbacks(tick);
+        notes.cancel(REMIND_NOTE);
         stopKeepingAlive();
         // Ohne Fenster hätte die Verbindung keinen Zweck mehr und würde nur andere Apps aussperren.
         if (page == null) main.post(new Runnable() {
@@ -266,14 +309,27 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
         }
         if (texts.length() == 0) return;
         // Vorhandene Kanäle bekommen so nur den neuen Namen, eigene Einstellungen bleiben.
-        notes.createNotificationChannel(new NotificationChannel(RUN_CHANNEL, text("runChannel"), NotificationManager.IMPORTANCE_LOW));
-        NotificationChannel results = new NotificationChannel(RESULT_CHANNEL, text("resultChannel"), NotificationManager.IMPORTANCE_HIGH);
-        results.enableVibration(true);
-        notes.createNotificationChannel(results);
+        addChannel(RUN_CHANNEL, text("runChannel"), NotificationManager.IMPORTANCE_LOW);
+        addChannel(RESULT_CHANNEL, text("resultChannel"), NotificationManager.IMPORTANCE_HIGH);
+        addChannel(REMIND_CHANNEL, text("remind"), NotificationManager.IMPORTANCE_HIGH);
+    }
+
+    private void addChannel(String id, String name, int importance) {
+        // Gleich nach einem Update sind noch die Texte der alten Version gespeichert, darin fehlen neue Namen.
+        // Android bricht bei einem Kanal ohne Namen die App ab. Das Fenster schickt die neuen Texte beim Öffnen.
+        if (name.isEmpty()) return;
+        NotificationChannel channel = new NotificationChannel(id, name, importance);
+        if (importance == NotificationManager.IMPORTANCE_HIGH) channel.enableVibration(true);
+        notes.createNotificationChannel(channel);
     }
 
     private boolean enabled() {
         return texts.optBoolean("on", false);
+    }
+
+    /** Ohne Meldungen läuft die Überwachung nur weiter, wenn die App bei Lademenge oder Spannung selbst stoppen muss. */
+    private boolean watching() {
+        return enabled() || watch.guardsLimit();
     }
 
     private String text(String key) {
@@ -297,7 +353,8 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
                 .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
     }
 
-    Notification runNote() {
+    /** Je laufende Seite eine Zeile, mit Lademenge oder mit geschätztem Ende. */
+    private String runLines(boolean amount) {
         StringBuilder lines = new StringBuilder();
         Locale locale = "de".equals(text("language")) ? Locale.GERMANY : Locale.ENGLISH;
         for (int i = 0; i < 2; i++) {
@@ -307,10 +364,16 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
             lines.append(label(i));
             if (watch.isLost()) continue;
             lines.append(String.format(locale, ": %.2f V, %.1f A", side.millivolts / 1000.0, side.milliamps / 1000.0));
-            if (finishAt[i] > System.currentTimeMillis()) {
+            if (amount) lines.append(", ").append(side.mah).append(" mAh");
+            else if (finishAt[i] > System.currentTimeMillis()) {
                 lines.append(", ").append(fill(text("finish"), DateFormat.getTimeFormat(context).format(new Date(finishAt[i]))));
             }
         }
+        return lines.toString();
+    }
+
+    Notification runNote() {
+        String lines = runLines(false);
         return note(RUN_CHANNEL).setContentTitle(text(watch.isLost() ? "searching" : "running")).setContentText(lines)
                 .setStyle(new Notification.BigTextStyle().bigText(lines)).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).build();
     }
@@ -328,6 +391,7 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
     /** Android hat die App mitten im Vorgang beendet. Dann kommt keine weitere Meldung, und das muss man wissen. */
     void interrupted() {
         notes.cancel(RUN_NOTE);
+        notes.cancel(REMIND_NOTE);
         result(LOST_NOTE, text("killed"), text("killedText"));
     }
 }

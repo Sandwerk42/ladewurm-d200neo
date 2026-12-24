@@ -1,7 +1,7 @@
 {
-  "versionCode": 27,
-  "versionName": "0.27",
-  "notes": "Keep using stickers from the SkyRC app: scan one and choose the battery once. After that, the sticker opens it.",
-  "notesDe": "Aufkleber aus der SkyRC-App weiter benutzen: einmal scannen und den Akku auswählen. Danach öffnet ihn der Aufkleber.",
-  "sha256": "1881d5968d5b1bd95c744febd39fe3c7370014fa7e19f2ec47c361575fe9392f"
+  "versionCode": 34,
+  "versionName": "0.31.3",
+  "notes": "New: own stop limit in mAh, reminder to check the battery, tidier options, a question if the battery type may be wrong, switching a side from NiMH to lithium, better charts, voltage stop for NiMH and NiCd, sources and licenses.",
+  "notesDe": "Neu: eigene Stoppgrenze in mAh, Erinnerung zum Nachsehen, aufgeräumte Optionen, Rückfrage bei womöglich falschem Akkutyp, Umstellen einer Seite von NiMH auf Lithium, besserer Verlauf, Spannungsstopp für NiMH und NiCd, Quellen und Lizenzen.",
+  "sha256": "15f1fce7ad83e637e2620e2b73792abd9b1f97510af03b426b8519ec67a0fbf2"
 }

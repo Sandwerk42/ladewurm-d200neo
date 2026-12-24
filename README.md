@@ -14,13 +14,22 @@ This app is still being tested. Tested with: **SkyRC D200neo, model 100196, hard
 |---|---|
 | Connecting, live data | yes |
 | Balance charge on side A, start and stop | yes |
-| Balance charge on side B, start | yes |
+| Balance charge on side B, start and stop | yes |
+| Balance charge on both sides at the same time (LiPo 3S) | yes |
+| Own stop limit (100 mAh), on side A and B | yes |
 | Charge without balancing | not yet |
 | Storage on side B, start | yes |
-| Discharge | not yet |
-| NiMH, NiCd and Pb | not yet |
-| Phone notifications, time left and charge level | not yet |
+| Discharge on side A (NiMH 6 cells, 1 A, down to 1.00 V per cell), ended by itself | yes |
+| Charge on side A (NiMH 6 cells, 1.5 A), ended by itself | yes |
+| Discharging other battery types, charging NiCd and Pb | not yet |
+| Balance charge with a lowered target voltage (LiIon 2S, 4.00 V per cell), ended by itself | yes |
+| Time left | one charge, about 4 minutes off near the start |
+| Phone notification during a run and after a stop | yes, with the screen on |
+| Reminder after 5 minutes, with both sides running | yes |
+| Other phone notifications, charge level | not yet |
 | Printing QR codes from 10 mm (inkjet, plain paper) and scanning them | yes |
+| Switching side A from NiMH to a lithium battery (LiIon 2S, LiPo 3S) | yes |
+| Voltage stop for NiMH and NiCd | not yet on a real charger |
 | Sorting and deleting batteries, saving QR codes as an image, using SkyRC stickers | not yet on a real phone |
 | Resistance measurement on side A | yes |
 | Complete charge, then storage, on side A and B | yes |
@@ -35,11 +44,23 @@ Your batteries, device code and history stay on the phone. The app only goes onl
 
 `build.sh` lists the tools it needs. Signing needs your own key in `signatur/`, which is not part of this repository. The guide in `guide/` ends up in the app through `build-guide.js`, and as PDF through `build-guide-pdf.js`. Tests: `node --test tests/*.test.js` and `tests/run-watch.sh`
 
+## Sources and thanks
+
+Ladewurm would not exist without these open projects:
+
+| Project | What Ladewurm uses from it | License |
+|---|---|---|
+| [ha-skyrc](https://github.com/lightheaded/ha-skyrc) | The description of the Bluetooth commands and replies (`PROTOCOL.md`), made for the Q200neo | MIT |
+| [SkyCharger](https://github.com/sidhantgoel/SkyCharger) | Meaning of the error codes, device data and the voltage table for the estimated charge level | MIT |
+| [pyskyrc](https://pypi.org/project/pyskyrc/) | Start commands for NiMH, NiCd and Pb, and examples for the tests | MIT |
+| [jsQR](https://github.com/cozmo/jsQR) | Reads the QR codes, included unchanged | Apache 2.0 |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | Creates the QR codes, included unchanged | MIT |
+
+The program code of the first three projects is not included. Battery limits come from the sources named at the end of the [guide](guide/GUIDE.md). None of these projects is responsible for Ladewurm.
+
 ## License
 
-[MIT](LICENSE). Included libraries: jsQR (Apache 2.0, see `lib/jsqr-LICENSE`) and qrcode-generator (MIT, notice in `assets/qrcode.js`).
-
-The Bluetooth protocol is based on the documentation of [ha-skyrc](https://github.com/lightheaded/ha-skyrc), [pyskyrc](https://pypi.org/project/pyskyrc/) and [SkyCharger](https://github.com/sidhantgoel/SkyCharger), all under the MIT license. Thank you!
+[MIT](LICENSE). The license texts of the projects above are in [`lib/`](lib) and in the app under "About Ladewurm".
 
 ---
 
@@ -59,13 +80,22 @@ Die App wird noch getestet, und zwar mit: **SkyRC D200neo, Modell 100196, Hardwa
 |---|---|
 | Verbinden, Live-Daten | ja |
 | Balance-Laden auf Seite A, Start und Stopp | ja |
-| Balance-Laden auf Seite B, Start | ja |
+| Balance-Laden auf Seite B, Start und Stopp | ja |
+| Balance-Laden auf beiden Seiten gleichzeitig (LiPo 3S) | ja |
+| Eigene Stoppgrenze (100 mAh), auf Seite A und B | ja |
 | Laden ohne Balance | noch nicht |
 | Lagern auf Seite B, Start | ja |
-| Entladen | noch nicht |
-| NiMH, NiCd und Pb | noch nicht |
-| Meldung aufs Handy, Restzeit und Ladestand | noch nicht |
+| Entladen auf Seite A (NiMH 6 Zellen, 1 A, bis 1,00 V je Zelle), von selbst beendet | ja |
+| Laden auf Seite A (NiMH 6 Zellen, 1,5 A), von selbst beendet | ja |
+| Andere Akkutypen entladen, NiCd und Pb laden | noch nicht |
+| Balance-Laden mit gesenkter Zielspannung (LiIon 2S, 4,00 V je Zelle), von selbst beendet | ja |
+| Restzeit | ein Ladevorgang, am Anfang etwa 4 Minuten daneben |
+| Meldung aufs Handy während des Vorgangs und nach einem Stopp | ja, bei eingeschaltetem Bildschirm |
+| Erinnerung nach 5 Minuten, beide Seiten laufen | ja |
+| Andere Meldungen aufs Handy, Ladestand | noch nicht |
 | QR-Codes ab 10 mm drucken (Tintenstrahl, normales Papier) und scannen | ja |
+| Seite A von NiMH auf einen Lithium-Akku umstellen (LiIon 2S, LiPo 3S) | ja |
+| Spannungsstopp bei NiMH und NiCd | noch nicht am echten Ladegerät |
 | Akkus sortieren und löschen, QR-Codes als Bild speichern, SkyRC-Aufkleber mitbenutzen | noch nicht auf einem echten Handy |
 | Widerstand messen auf Seite A | ja |
 | Vollständig laden, danach lagern, auf Seite A und B | ja |
@@ -73,3 +103,21 @@ Die App wird noch getestet, und zwar mit: **SkyRC D200neo, Modell 100196, Hardwa
 **Installieren:** [ladewurm.apk](https://github.com/Sandwerk42/ladewurm-d200neo/raw/main/download/ladewurm.apk) auf das Android-Handy laden und öffnen. Danach findet die App neue Versionen selbst. Die App startet auf Englisch, Deutsch lässt sich in den Optionen einstellen.
 
 Akkus, Gerätecode und Verlauf bleiben auf dem Handy. Ins Internet geht die App nur, um auf dieser Seite nach Updates zu suchen. Das lässt sich in den Optionen abschalten. Die Akkus kannst du als Textdatei exportieren, bearbeiten und wieder importieren.
+
+### Quellen und Dank
+
+Ohne diese offenen Projekte gäbe es Ladewurm nicht:
+
+| Projekt | Was Ladewurm davon nutzt | Lizenz |
+|---|---|---|
+| [ha-skyrc](https://github.com/lightheaded/ha-skyrc) | Die Beschreibung der Bluetooth-Befehle und Antworten (`PROTOCOL.md`), erstellt für den Q200neo | MIT |
+| [SkyCharger](https://github.com/sidhantgoel/SkyCharger) | Bedeutung der Fehlercodes, Gerätedaten und die Spannungstabelle für den geschätzten Ladestand | MIT |
+| [pyskyrc](https://pypi.org/project/pyskyrc/) | Startbefehle für NiMH, NiCd und Pb und Beispiele für die Tests | MIT |
+| [jsQR](https://github.com/cozmo/jsQR) | Liest die QR-Codes, unverändert eingebaut | Apache 2.0 |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | Erzeugt die QR-Codes, unverändert eingebaut | MIT |
+
+Der Programmcode der ersten drei Projekte ist nicht enthalten. Die Grenzwerte der Akkus stammen aus den Quellen am Ende der [Anleitung](guide/ANLEITUNG.md). Keines dieser Projekte ist für Ladewurm verantwortlich.
+
+### Lizenz
+
+[MIT](LICENSE). Die Lizenztexte der Projekte oben liegen in [`lib/`](lib) und stehen in der App unter „Über Ladewurm“.

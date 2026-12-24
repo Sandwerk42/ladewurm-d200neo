@@ -8,7 +8,7 @@
 - Lade auf einer feuerfesten Unterlage. Benutze keine aufgeblähten, beschädigten oder heißen Akkus.
 - Vergleiche nach jedem Start Akkutyp, Zellenzahl und Strom mit dem Display des Ladegeräts.
 - Was auf dem Akku oder in seinem Datenblatt steht, geht immer vor.
-- Ladewurm ist eine inoffizielle Testversion. Welche Funktionen am echten Gerät geprüft sind, steht unten in den Optionen.
+- Ladewurm ist eine inoffizielle Testversion. Welche Funktionen am echten Gerät geprüft sind, steht in den Optionen unter „Über Ladewurm“.
 
 ## Installieren und verbinden
 
@@ -66,9 +66,15 @@ Im gedruckten Code stehen aber weiter die Werte vom Tag des Ausdrucks. Kennt ein
 3. Unter „Werte für diesen Start“ kannst du Strom und Spannung mit Minus und Plus ändern. Das gilt nur für diesen einen Vorgang.
 4. Tippe auf den Startknopf, lies die Zusammenfassung und bestätige.
 
+**Falscher Akkutyp gewählt?** Passt die Zellspannung nicht zum Akkutyp, startet die App nicht. Könnte es auch ein LiFe oder ein voller LiPo sein, fragt sie nach. Jede Verwechslung erkennt sie nicht: LiPo und Li-Ion haben fast dieselbe Spannung. Am sichersten ist der QR-Code auf dem Akku, denn er öffnet immer das richtige Profil.
+
+**Bei einer bestimmten Menge aufhören?** Schalte unter „Optionen“, „Laden“ die eigene Stoppgrenze ein. Dann gibt es bei „Werte für diesen Start“ das Feld „Stopp bei“. Trage dort zum Beispiel 3300 mAh ein. Die Grenze gilt nur für diesen einen Vorgang. Bleibt das Feld leer, gibt es keine eigene Grenze. Der Stopp klappt nur, solange die App mit dem Ladegerät verbunden ist.
+
 **Welche Funktion?** „Balance-Laden“ ist bei Lithium-Akkus die richtige Wahl. „Lagern“ bringt den Akku auf Lagerspannung, wenn du ihn einige Tage nicht brauchst. „Entladen“ macht ihn leer, lade ihn danach bald wieder.
 
 **NiMH, NiCd und Blei** haben keinen Balancer-Stecker. Die App kann Typ und Zellenzahl deshalb nicht selbst erkennen und fragt vor dem Start nach. Prüfe beides genau.
+
+Beim Laden von NiMH und NiCd stoppt die App den Vorgang, wenn mehr als 1,85 V je Zelle anliegen (bei 6 Zellen 11,1 V), die Spannung plötzlich stark springt oder 130 Prozent der Kapazität geladen sind. Das klappt nur, solange sie mit dem Ladegerät verbunden ist. Bleib deshalb in der Nähe. Nach so einem Stopp trenne den Akku und prüfe Stecker, Kabel und Akku.
 
 ## Während des Vorgangs
 
@@ -83,7 +89,8 @@ Im gedruckten Code stehen aber weiter die Werte vom Tag des Ausdrucks. Kennt ein
 ## Meldung aufs Handy
 
 - Ladewurm meldet, wenn ein Vorgang fertig ist, ein Fehler auftritt oder die Verbindung länger weg ist.
-- Erlaube dafür Meldungen unter „Optionen“.
+- Erlaube dafür Meldungen unter „Optionen“, „Meldungen“.
+- **Erinnerung zum Nachsehen:** Dort kannst du auch einschalten, dass sich die App alle 5, 15 oder 30 Minuten mit Spannung, Strom und Menge meldet, solange etwas läuft.
 - **Wichtig bei Samsung:** Tippe dort auf „App-Einstellungen öffnen“, dann auf „Akku“, und wähle „Nicht eingeschränkt“. Sonst kann Android die App im Hintergrund beenden.
 
 ## Akkus sichern und übertragen
@@ -102,11 +109,13 @@ Die App sucht selbst nach neuen Versionen. Unter „Optionen“ kannst du auch s
 |---|---|
 | Kein Ladegerät gefunden | Bluetooth einschalten, SkyRC-App schließen, näher herangehen. |
 | Verbunden, aber keine Daten | USB-Kabel zwischen Ladegerät und PC abziehen. |
+| Das Ladegerät reagiert nicht auf seine eigenen Tasten | Solange die App verbunden ist, ist es gesperrt. Tippe in der App auf „Trennen“. |
 | Der Gerätecode passt nicht | Der richtige Code steht jetzt auf dem Display des Ladegeräts. |
 | Balancer-Stecker versetzt oder ohne Kontakt | Stecker abziehen und gerade wieder einstecken, das schwarze Kabel an die Minus-Seite. |
+| Kein LiPo-Start, weil die Seite noch auf NiMH, NiCd oder Pb steht | Das Ladegerät misst dann keine Zellen. Tippe beim Akku auf „Seite A auf LiPo umstellen“, danach startest du wie gewohnt. |
 | Akkutyp oder Zellenzahl passen nicht | Akkuprofil mit dem Aufdruck vergleichen. Nicht einfach ändern, bis es startet. |
 | Keine Meldung aufs Handy | Meldungen erlauben und bei „Akku“ „Nicht eingeschränkt“ wählen. |
-| Etwas anderes | In den Optionen das Verbindungsprotokoll öffnen und kopieren. Bluetooth-Adresse und Gerätecode stehen nicht darin. |
+| Etwas anderes | In den Optionen unter „Ladegerät“ das Verbindungsprotokoll öffnen und kopieren. Bluetooth-Adresse und Gerätecode stehen nicht darin. |
 
 ## Datenblatt: Akkutypen
 
@@ -147,4 +156,4 @@ Alle Spannungen gelten je Zelle. **Der Aufdruck oder das Datenblatt deines Akkus
 
 **Nur am Gerät, nicht in der App:** Parallel-Laden bis 35 A, externe Entladung, Netzteilbetrieb, Re-Peak, Zyklus, AGM- und Kaltladen.
 
-**Quellen:** SkyRC-Anleitung zum Modell 100196 (V63, Seiten 5 bis 7, 11 und 20), Panasonic Ni-MH Handbook, Power-Sonic Technical Manual. Die Vorschläge der App für den Ladestrom sind eigene, vorsichtige Werte innerhalb dieser Grenzen.
+**Quellen:** SkyRC-Anleitung zum Modell 100196 (V63, Seiten 5 bis 7, 11 und 20), Panasonic Ni-MH Handbook, Power-Sonic Technical Manual, Analog Devices zum LTC4010 (Spannungsgrenze bei NiMH und NiCd). Die Vorschläge der App für den Ladestrom sind eigene, vorsichtige Werte innerhalb dieser Grenzen.

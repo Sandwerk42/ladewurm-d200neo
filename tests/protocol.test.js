@@ -126,32 +126,32 @@ test('Stecker: versetzt, ohne Kontakt, Hauptstecker lose', () => {
   assert.match(status(good, 500).wiring, /passen nicht/);
   assert.equal(status(good, 500, 1).wiring, '');
 });
-const carson = { id: 'cars', name: 'Carson', type: 'NiMH', cells: 6, capacity: 3000, chargeA: 3, dischargeA: 0.5 };
-const lead = { ...carson, type: 'Pb', cells: 6, capacity: 7000, chargeA: 1 };
+const sixCells = { id: 'pack', name: 'NiMH 6S', type: 'NiMH', cells: 6, capacity: 3000, chargeA: 3, dischargeA: 0.5 };
+const lead = { ...sixCells, type: 'Pb', cells: 6, capacity: 7000, chargeA: 1 };
 const startBytes = (battery, mode) => hex(p.startFrame('B', battery, mode)).slice(9, -3);
 test('NiMH und Pb: Startbefehl wie im Mitschnitt des SkyRC-Programms', () => {
   // Mitschnitte aus pyskyrc: 02 04 06 00 0a 05 03 84 00 06 und 02 06 0c 00 0a 05 07 08 09 60, danach die Erhaltungsladung, hier aus.
-  assert.equal(startBytes({ ...carson, chargeA: 1 }, 'charge'), '02 04 06 00 0a 05 03 84 00 06 00 00 00 00 00 00');
+  assert.equal(startBytes({ ...sixCells, chargeA: 1 }, 'charge'), '02 04 06 00 0a 05 03 84 00 06 00 00 00 00 00 00');
   assert.equal(startBytes({ ...lead, cells: 12 }, 'charge'), '02 06 0c 00 0a 05 07 6c 09 60 00 00 00 00 00 00');
-  assert.equal(startBytes({ ...carson, type: 'NiCd' }, 'discharge'), '02 05 06 02 00 05 03 84 00 00 00 00 00 00 00 00');
+  assert.equal(startBytes({ ...sixCells, type: 'NiCd' }, 'discharge'), '02 05 06 02 00 05 03 84 00 00 00 00 00 00 00 00');
   assert.equal(startBytes(lead, 'discharge'), '02 06 06 01 00 05 07 6c 00 00 00 00 00 00 00 00');
-  for (const mode of ['balance', 'storage']) for (const b of [carson, lead]) assert.throws(() => p.startFrame('A', b, mode));
-  for (const bad of [{ ...carson, cells: 3 }, { ...carson, cells: 16 }, { ...lead, cells: 5 }]) assert.throws(() => p.startFrame('A', bad, 'charge'));
+  for (const mode of ['balance', 'storage']) for (const b of [sixCells, lead]) assert.throws(() => p.startFrame('A', b, mode));
+  for (const bad of [{ ...sixCells, cells: 3 }, { ...sixCells, cells: 16 }, { ...lead, cells: 5 }]) assert.throws(() => p.startFrame('A', bad, 'charge'));
 });
 test('NiMH und Pb: Gesamtspannung muss zu Typ und Zellenzahl passen', () => {
   const status = (volts, cells = []) => ({ ...p.parseStatus(sideB), state: 2, wiring: '', cells, volts });
-  assert.deepEqual(p.startBlockers(carson, status(7.6), 'charge'), []);
+  assert.deepEqual(p.startBlockers(sixCells, status(7.6), 'charge'), []);
   assert.deepEqual(p.startBlockers(lead, status(12.4), 'charge'), []);
-  assert.match(p.startBlockers(carson, status(12.4), 'charge')[0], /glaubwürdig/);
+  assert.match(p.startBlockers(sixCells, status(12.4), 'charge')[0], /glaubwürdig/);
   assert.match(p.startBlockers(lead, status(7.6), 'charge')[0], /glaubwürdig/);
-  assert.match(p.startBlockers(carson, status(0.1), 'charge')[0], /Kein Akku/);
-  assert.match(p.startBlockers(carson, status(7.6, [3800, 3800]), 'charge')[0], /Lithium/);
+  assert.match(p.startBlockers(sixCells, status(0.1), 'charge')[0], /Kein Akku/);
+  assert.match(p.startBlockers(sixCells, status(7.6, [3800, 3800]), 'charge')[0], /Lithium/);
   assert.match(p.startBlockers(lead, status(11.4), 'discharge')[0], /schon bei 1,90 V/);
-  assert.equal(p.chargeLimit(carson, 'charge'), 3900);
-  assert.equal(p.chargeLimit(carson, 'discharge') + p.chargeLimit(lead, 'charge') + p.chargeLimit(pack, 'charge'), 0);
+  assert.equal(p.chargeLimit(sixCells, 'charge'), 3900);
+  assert.equal(p.chargeLimit(sixCells, 'discharge') + p.chargeLimit(lead, 'charge') + p.chargeLimit(pack, 'charge'), 0);
 });
 test('NiMH und Pb überstehen die Akku-Datei', () => {
-  for (const b of [carson, lead]) {
+  for (const b of [sixCells, lead]) {
     assert.equal(read(p.toFileText([b])).added[0].type, b.type);
     assert.equal(read(p.toFileText([b])).added[0].cells, 6);
   }
@@ -314,6 +314,12 @@ test('Restzeit beim Lagern und Entladen, und wann keine da ist', () => {
   assert.equal(p.secondsLeft(plan, 'storage', s({ seconds: 30 }), []), null);
   assert.equal(p.secondsLeft(plan, 'storage', s({ amps: 0 }), []), null);
   assert.equal(p.secondsLeft(undefined, 'storage', s(), []), null);
+  // 1 A, Stoppgrenze 100 mAh, nach 30 mAh fehlen noch gut 4 Minuten.
+  assert.equal(Math.round(p.secondsToLimit(4500, 100, s({ capacity: 30, amps: 1 }))), 252);
+  assert.equal(p.secondsToLimit(60, 100, s({ capacity: 30, amps: 1 })), 60);
+  assert.equal(p.secondsToLimit(4500, 100, s({ capacity: 101, amps: 1 })), 0);
+  assert.equal(p.secondsToLimit(4500, 0, s()), 4500);
+  assert.equal(p.secondsToLimit(null, 100, s()), null);
   assert.equal(p.runPlan({ ...pack, type: 'LiHV' }, 'balance', [3800]), null);
   assert.ok(p.runPlan(pack, 'discharge', [3800, 3800, 3800]).mah < 0);
   assert.deepEqual([20, 400, 2500, 3500, 3600, 5000, 12000].map(p.roughTime), [['1', 'min'], ['7', 'min'], ['40', 'min'], ['1:00', 'h'], ['1:00', 'h'], ['1:25', 'h'], ['3:20', 'h']]);
@@ -340,4 +346,101 @@ test('SkyRC-Aufkleber: Nummer erkennen und in der Datei behalten', () => {
   assert.equal(moved.added[0].stickers, one.stickers);
   assert.match(read(text.replace('SN00000000000001', 'quatsch')).errors[0], /Seriennummern/);
   assert.ok(!p.toQrText(one).includes('SN1234'));
+});
+
+test('Achsen im Verlauf: runde Schritte, die alle Werte einschließen', () => {
+  assert.deepEqual(p.axisTicks(7.92, 8.07), [7.9, 7.95, 8, 8.05, 8.1]);
+  assert.deepEqual(p.axisTicks(0, 0.98), [0, 0.2, 0.4, 0.6, 0.8, 1]);
+  assert.deepEqual(p.axisTicks(8, 8), [7.95, 8, 8.05]);
+  assert.deepEqual(p.axisTicks(0, 0), [0, 0.05, 0.1]);
+  for (let min = 0; min < 60; min += 0.37) for (const span of [0, 0.01, 0.13, 0.9, 4.2, 20]) {
+    const ticks = p.axisTicks(min, min + span);
+    assert.ok(ticks[0] >= 0 && ticks[0] <= min + 1e-6 && ticks.at(-1) >= min + span - 1e-6, `${min} ${span}`);
+    assert.ok(ticks.length >= 3 && ticks.length <= 6, `${min} ${span}`);
+  }
+});
+
+test('Verlauf: fehlende Messwerte werden nicht verbunden', () => {
+  const run = (from, to, step) => Array.from({ length: (to - from) / step + 1 }, (_, i) => [from + i * step, 8, 1, 0]);
+  assert.deepEqual(p.withoutGaps([...run(0, 200, 10), ...run(1060, 1100, 10)]).map(part => part.length), [21, 5]);
+  assert.equal(p.withoutGaps(run(0, 1000, 20)).length, 1);
+  assert.equal(p.withoutGaps(run(0, 9000, 80)).length, 1);
+  assert.equal(p.withoutGaps([[5, 8, 1, 0]]).length, 1);
+});
+
+test('Spannungsgrenze gilt nur beim Laden von NiMH und NiCd', () => {
+  assert.deepEqual(p.voltageGuard({ type: 'NiMH', cells: 6 }, 'charge'), { high: 11100, jump: 900 });
+  assert.deepEqual(p.voltageGuard({ type: 'NiMH', cells: 6 }, 'discharge'), { high: 0, jump: 0 });
+  assert.deepEqual(p.voltageGuard({ type: 'Pb', cells: 6 }, 'charge'), { high: 0, jump: 0 });
+});
+
+test('Protokoll: wenige Messpunkte, aber jeder Sprung', () => {
+  const run = Array.from({ length: 130 }, (_, i) => [i * 10, 8.35, 0.98, i * 3]);
+  run[110][1] = run[111][1] = 13.08;
+  const key = p.keyPoints(run);
+  assert.ok(key.length < 32);
+  assert.deepEqual([109, 110, 111, 112].map(i => key.includes(run[i])), [true, true, true, true]);
+  assert.ok(key.includes(run[0]) && key.includes(run[129]));
+  assert.ok(p.keyPoints(Array.from({ length: 1500 }, (_, i) => [i * 20, 8, 1, i])).length <= 42);
+  assert.deepEqual(p.keyPoints([]), []);
+});
+
+test('Seite steht noch auf NiMH: nur dann umstellen, und nur mit passender Gesamtspannung', () => {
+  const lipo = { ...pack, type: 'LiPo', cells: 3 };
+  const idle = { state: 2, cells: [], wiring: '', volts: 11.5 };
+  assert.equal(p.typeWithoutCells([0x0f, 12, 0x5f, 1, 2, 4, 6]), 'NiMH');
+  assert.equal(p.typeWithoutCells([0x0f, 12, 0x5f, 1, 2, 0, 3]), '');
+  assert.ok(p.needsSwitch(lipo, idle, 'NiMH'));
+  assert.ok(!p.needsSwitch(lipo, idle, ''));
+  assert.ok(!p.needsSwitch(lipo, { ...idle, cells: [3800, 3800, 3800] }, 'NiMH'));
+  assert.ok(!p.needsSwitch(lipo, { ...idle, state: 1 }, 'NiMH'));
+  assert.ok(!p.needsSwitch({ ...lipo, type: 'NiMH', cells: 6 }, idle, 'NiMH'));
+  assert.deepEqual(p.switchBlockers(lipo, idle), []);
+  assert.match(p.switchBlockers(lipo, { ...idle, volts: 16.4 })[0], /16,40 V/);
+  assert.match(p.switchBlockers(lipo, { ...idle, volts: 0 })[0], /Kein Akku/);
+  // 0,1 A Balance-Laden mit den üblichen Grenzen, egal was im Akkuprofil steht.
+  assert.deepEqual([...p.startFrame('A', p.switchBattery({ ...lipo, chargeA: 9, chargeMv: 4100 }), 'balance')].slice(3, 13), [1, 0, 3, 0, 1, 1, 12, 228, 16, 104]);
+});
+
+test('Restzeit rechnet bis zur gesenkten Zielspannung', () => {
+  const lion = { ...pack, type: 'LiIon', cells: 2, capacity: 5000, chargeA: 1.5 };
+  const full = p.runPlan(lion, 'balance', [3850, 3850]);
+  const lower = p.runPlan({ ...lion, chargeMv: 4000 }, 'balance', [3850, 3850]);
+  assert.deepEqual([full, lower].map(plan => [Math.round(plan.mah), plan.targetMv]), [[1250, 4100], [750, 4000]]);
+  const s = { seconds: 328, amps: 1.48, capacity: 160, cells: [4000, 4000], state: 1 };
+  assert.deepEqual([full, lower].map(plan => p.roughTime(p.secondsLeft(plan, 'balance', s, []))), [['1:00', 'h'], ['40', 'min']]);
+});
+
+test('Restzeit passt zu einem echten Ladevorgang mit gesenkter Zielspannung', () => {
+  const lion = { ...pack, type: 'LiIon', cells: 2, capacity: 5000, chargeA: 2, chargeMv: 4000 };
+  const plan = p.runPlan(lion, 'balance', [3885, 3885]);
+  // Am echten Ladegerät abgelesen, nach 2468 s mit 587 mAh von selbst fertig.
+  const points = [[0, 7.77, 0, 0], [10, 7.94, 1.97, 3], [130, 8.02, 1.95, 70], [140, 8.02, 1.81, 76], [220, 8.02, 1.59, 115], [320, 8.02, 1.48, 156]];
+  const s = { seconds: 328, amps: 1.48, capacity: 160, cells: [4000, 4000], state: 1 };
+  const left = p.secondsLeft(plan, 'balance', s, points);
+  assert.ok(Math.abs(left - (2468 - 328)) < 300, `${left} s`);
+});
+
+test('Eigene Stoppgrenze: leer heißt aus, sie lockert die Sicherung nie', () => {
+  const nimh = { ...pack, type: 'NiMH', cells: 6, capacity: 3000 };
+  assert.deepEqual([undefined, '', ' '].map(text => p.ownLimit(nimh, text).mah), [0, 0, 0]);
+  assert.equal(p.ownLimit(nimh, '3300').mah, 3300);
+  assert.equal(p.ownLimit(nimh, '3900').mah, p.chargeLimit(nimh, 'charge'));
+  for (const text of ['3901', '9', '0', '-5', '33,5', 'abc']) {
+    const { mah, problem } = p.ownLimit(nimh, text);
+    assert.equal(mah, 0, text);
+    assert.match(problem, /10.*3900 mAh/, text);
+  }
+});
+
+test('fragt nach, wenn die Spannung auch zu einem Akkutyp mit niedrigerer Endspannung passt', () => {
+  const doubt = (type, mv, mode = 'balance') => p.typeDoubt({ ...pack, type }, [mv, mv - 10, mv], mode);
+  for (const type of ['LiPo', 'LiHV', 'LiIon']) {
+    assert.match(doubt(type, 3300), /LiFe/);
+    assert.match(doubt(type, 3300, 'storage'), /LiFe/);
+    assert.equal(doubt(type, 3300, 'discharge') + doubt(type, 3600) + doubt(type, 3850), '');
+  }
+  assert.match(doubt('LiHV', 4190), /4,20 V/);
+  assert.equal(doubt('LiHV', 4190, 'storage') + doubt('LiHV', 4050) + doubt('LiHV', 4300) + doubt('LiPo', 4190) + doubt('LiFe', 3300), '');
+  assert.equal(p.typeDoubt(sixCells, [], 'charge'), '');
 });

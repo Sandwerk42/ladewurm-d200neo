@@ -78,42 +78,66 @@
   <button id="openGuide">Anleitung und Datenblatt</button>
   <h2>Sprache</h2>
   <div class="choice three" id="languageChoice"></div>
-  <h2>Hintergrund</h2>
-  <div class="choice three" id="themeChoice"></div>
-  <h2>Funktionen</h2>
-  <div class="switches" id="functionSwitches"></div>
-  <p id="optionsHint" role="status"></p>
-  <h2>Anzeige</h2>
-  <div class="switches" id="displaySwitches"></div>
-  <p>Stopp, Fehler und Warnungen sind immer sichtbar.</p>
-  <h2>Ladegerät</h2>
-  <button id="code">Gerätecode ändern</button>
-  <section id="notes" hidden>
-    <h2>Meldungen</h2>
+  <details class="group"><summary>Laden<span>Funktionen und Stoppgrenze</span></summary>
+    <h2>Sichtbare Funktionen</h2>
+    <div class="switches" id="functionSwitches"></div>
+    <p id="optionsHint" role="status"></p>
+    <div id="ownLimit">
+      <h2>Stoppgrenze</h2>
+      <div class="switches" id="ownLimitSwitch"></div>
+      <p>Vor jedem Start kannst du dann eine Menge in mAh eintragen, bei der die App stoppt. Das klappt nur, solange sie mit dem Ladegerät verbunden ist.</p>
+    </div>
+  </details>
+  <details class="group" id="notes" hidden><summary>Meldungen<span>Fertig, Fehler und Erinnerung</span></summary>
     <div class="switches" id="notesSwitch"></div>
     <p id="notesText" role="status"></p>
     <button id="notesAllow">Meldungen erlauben</button>
+    <div id="remind">
+      <div class="switches" id="remindSwitch"></div>
+      <div class="choice three" id="remindChoice"></div>
+      <p>Solange etwas läuft, meldet sich die App in diesem Abstand mit Spannung, Strom und Menge.</p>
+    </div>
     <p id="batteryText">Damit Android die App im Hintergrund nicht beendet: Tippe auf den Knopf, dann auf „Akku“ und wähle „Nicht eingeschränkt“. Das ist besonders bei Samsung wichtig.</p>
     <button id="batteryFree">App-Einstellungen öffnen</button>
     <p>Die Meldung ersetzt keine Aufsicht beim Laden.</p>
-  </section>
-  <section id="updates" hidden>
-    <h2>Updates</h2>
+  </details>
+  <details class="group"><summary>Anzeige<span>Hintergrund und sichtbare Werte</span></summary>
+    <h2>Hintergrund</h2>
+    <div class="choice three" id="themeChoice"></div>
+    <h2>Sichtbare Werte</h2>
+    <div class="switches" id="displaySwitches"></div>
+    <p>Stopp, Fehler und Warnungen sind immer sichtbar.</p>
+  </details>
+  <details class="group"><summary>Ladegerät<span>Gerätecode und Verbindungsprotokoll</span></summary>
+    <button id="code">Gerätecode ändern</button>
+    <details id="protocol"><summary>Verbindungsprotokoll</summary><button id="copyLog">Kopieren</button><pre id="log"></pre><pre id="logValues"></pre></details>
+  </details>
+  <details class="group" id="updates" hidden><summary>Updates<span>Neue Versionen suchen</span></summary>
     <div class="switches" id="updateSwitch"></div>
     <button id="checkUpdate">Jetzt suchen</button>
     <p id="updateText" role="status"></p>
-  </section>
-  <details id="protocol"><summary>Verbindungsprotokoll</summary><button id="copyLog">Kopieren</button><pre id="log"></pre></details>
-  <h2>Testversion</h2>
-  <p>Getestet mit: SkyRC D200neo, Modell 100196, Hardware 1.00, Firmware 3.26. Andere Geräte und Versionen sind nicht geprüft.</p>
-  <p>Am echten Ladegerät geprüft: Verbinden, Live-Daten, Balance-Laden auf Seite A starten und stoppen, auf Seite B starten, Lagern auf Seite B starten, Widerstand messen auf Seite A, vollständig laden und danach lagern auf Seite A und B.</p>
-  <p>Gedruckte QR-Codes ab 10 mm geprüft: Tintenstrahldrucker auf normalem Papier, gescannt mit Samsung Galaxy S10 und S22 Ultra.</p>
-  <p>SkyRC-Aufkleber mitbenutzen: bisher nur mit einem Aufkleber geprüft, noch nicht auf einem echten Handy.</p>
-  <p>Noch nicht geprüft: Laden ohne Balance, Entladen, NiMH, NiCd und Pb.</p>
+  </details>
+  <details class="group"><summary>Über Ladewurm<span>Was schon geprüft ist</span></summary>
+    <p id="about">Entwickelt von Sandwerk42 mit Claude, der KI von Anthropic. Ladewurm ist ein privates Projekt und kein Produkt von Anthropic.</p>
+    <h2>Testversion</h2>
+    <p>Getestet mit: SkyRC D200neo, Modell 100196, Hardware 1.00, Firmware 3.26. Andere Geräte und Versionen sind nicht geprüft.</p>
+    <p>Am echten Ladegerät geprüft: Verbinden, Live-Daten, Balance-Laden auf Seite A und B, auch mit gesenkter Zielspannung, beide Seiten gleichzeitig, Lagern, Stopp, eigene Stoppgrenze, Widerstand messen auf Seite A, NiMH laden und entladen auf Seite A, Seite A von NiMH auf LiIon oder LiPo umstellen.</p>
+    <p>Gedruckte QR-Codes ab 10 mm geprüft: Tintenstrahldrucker auf normalem Papier, gescannt mit Samsung Galaxy S10 und S22 Ultra.</p>
+    <p>SkyRC-Aufkleber mitbenutzen: bisher nur mit einem Aufkleber geprüft, noch nicht auf einem echten Handy.</p>
+    <p>Noch nicht geprüft: Laden ohne Balance, Lithium-Akkus entladen, NiCd und Pb, Erinnerung.</p>
+    <h2>Quellen und Dank</h2>
+    <p>Ohne diese offenen Projekte gäbe es Ladewurm nicht:</p>
+    <ul id="credits">
+      <li>ha-skyrc: Beschreibung der Bluetooth-Befehle und Antworten</li>
+      <li>SkyCharger: Fehlercodes, Gerätedaten und Werte für den geschätzten Ladestand</li>
+      <li>pyskyrc: Startbefehle für NiMH, NiCd und Pb</li>
+      <li>jsQR: liest die QR-Codes</li>
+      <li>qrcode-generator: erzeugt die QR-Codes</li>
+    </ul>
+    <details id="licenses"><summary>Lizenztexte</summary><pre id="licenseText"></pre></details>
+  </details>
   <h2>Sicherheit</h2>
   <p>Benutzung auf eigene Gefahr. Lass Akkus beim Laden nie unbeaufsichtigt und prüfe vor jedem Start Akkutyp, Zellenzahl und Strom am Display des Ladegeräts. Ladewurm ist keine App von SkyRC.</p>
-  <h2>Über Ladewurm</h2>
-  <p id="about">Entwickelt von Sandwerk42 mit Claude, der KI von Anthropic. Ladewurm ist ein privates Projekt und kein Produkt von Anthropic.</p>
 </main>
 
 <main id="qr" hidden>
@@ -173,6 +197,7 @@
 <script src="jsqr.js"></script>
 <script src="texts.js"></script>
 <script src="guide.js"></script>
+<script src="licenses.js"></script>
 <script src="protocol.js"></script>
 <script src="app.js"></script>
 </body>

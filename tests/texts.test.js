@@ -41,3 +41,7 @@ test('Englisch ist die Standardsprache, Deutsch lässt sich einstellen', () => {
   setLanguage('unbekannt');
   assert.equal(t('Seite {0}', 'A'), 'Side A');
 });
+test('die Lizenztexte in der App sind auf dem Stand von lib/', () => {
+  assert.equal(read('assets/licenses.js'), require('../build-licenses.js').licenses());
+  for (const name of ['Tom Välja', 'Sidhant Goel', 'Andreev Ivan', 'Kazuhiko Arase', 'Apache License']) assert.ok(read('assets/licenses.js').includes(name), name);
+});

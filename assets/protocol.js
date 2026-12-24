@@ -296,6 +296,12 @@ function secondsLeft(plan, mode, s, points) {
   return ((missing - second) + second / 0.39) / 1000 / s.amps * 3600;
 }
 
+/** Restzeit mit eigener Stoppgrenze in mAh: Es zählt, was zuerst kommt. */
+function secondsToLimit(left, limitMah, s) {
+  if (left === null || !limitMah) return left;
+  return Math.min(left, Math.max(0, limitMah - s.capacity) / 1000 / s.amps * 3600);
+}
+
 /** Restzeit gerundet als [Zahl, Einheit], damit sie nicht genauer aussieht, als sie ist. */
 function roughTime(seconds) {
   const minutes = seconds / 60;
@@ -355,6 +361,29 @@ function parseProgram(f) {
   return { mode: mode || null, type: type || null, cells: f[6] };
 }
 
+/** Name des eingestellten Akkutyps, wenn das Ladegerät dabei den Balancer-Stecker nicht ausliest. Sonst leer. */
+const typeWithoutCells = f => ({ 4: 'NiMH', 5: 'NiCd', 6: 'Pb', 7: 'Pb' })[f[5]] || '';
+
+const canStart = status => [STATE.IDLE, STATE.DONE, STATE.READY].includes(status.state);
+
+/** true, wenn für diesen Akku Zellspannungen fehlen, weil die Seite am Ladegerät noch auf NiMH, NiCd oder Pb steht. */
+const needsSwitch = (battery, status, setTo) => Boolean(status && setTo && hasBalancer(battery.type) && canStart(status) && !status.cells.length && !status.wiring);
+
+const SWITCH_AMPS = 0.1;
+
+/** Zum Umstellen kennt das Ladegerät nur den Startbefehl. Vorher muss wenigstens die Gesamtspannung zum Akku passen. */
+function switchBlockers(battery, status) {
+  if (!onlyMain(status)) return [t('Kein Akku erkannt.')];
+  const { min, charge } = CHEMISTRIES[battery.type];
+  const each = status.volts * 1000 / battery.cells;
+  if (each >= min && each <= charge + 30) return [];
+  return [t('Gemessen sind {0} V. Bei {1} mit {2} Zellen wären {3} bis {4} V glaubwürdig. Stimmen Akkutyp und Zellenzahl?',
+    decimal(status.volts, 2), battery.type, battery.cells, decimal(min * battery.cells / 1000, 1), decimal(charge * battery.cells / 1000, 1))];
+}
+
+/** Derselbe Akkutyp mit dem kleinsten Strom, nur um die Seite umzustellen. */
+const switchBattery = ({ id, name, type, cells, capacity }) => ({ id, name, type, cells, capacity, chargeA: SWITCH_AMPS, dischargeA: SWITCH_AMPS });
+
 /** Vergleicht, was das Ladegerät eingestellt hat, mit dem, was gestartet werden sollte. */
 function programMatches(f, battery, mode) {
   const p = program(battery, mode);
@@ -384,11 +413,34 @@ function packBlockers(battery, status, mode) {
  */
 const chargeLimit = (battery, mode) => mode === 'charge' && CHEMISTRIES[battery.type].peak ? Math.round(battery.capacity * 1.3) : 0;
 
+/**
+ * Eigene Stoppgrenze in mAh für einen Vorgang. Sie darf nur früher greifen als die Sicherung der App, nie später.
+ * Leer heißt ohne eigene Grenze, dann ist mah 0.
+ */
+function ownLimit(battery, input) {
+  const text = (input || '').trim();
+  const max = Math.round(battery.capacity * 1.3);
+  if (!text) return { mah: 0, max, problem: '' };
+  const mah = /^\d+$/.test(text) ? Number(text) : NaN;
+  const fits = mah >= OWN_LIMIT_MIN && mah <= max;
+  return { mah: fits ? mah : 0, max, problem: fits ? '' : t('{0}: {1} bis {2}.', t('Stopp bei'), OWN_LIMIT_MIN, `${max} mAh`) };
+}
+const OWN_LIMIT_MIN = 10;
+
+/**
+ * Sicherung für NiMH und NiCd: Ohne Balancer-Stecker sieht das Ladegerät weder eine defekte Zelle noch einen schlechten Kontakt.
+ * Beim normalen Laden liegen 1,4 bis 1,7 V je Zelle an, der Ladebaustein LTC4010 meldet ab 1,95 V einen Fehler (Analog Devices).
+ * 1,85 V liegt dazwischen. Ein Sprung um 0,15 V je Zelle ist die Hälfte des normalen Bereichs. Beides in mV für den ganzen Akku.
+ * Blei braucht das nicht: Dort begrenzt das Ladegerät selbst auf 2,4 V je Zelle.
+ */
+const voltageGuard = (battery, mode) => mode === 'charge' && CHEMISTRIES[battery.type].peak
+  ? { high: 1850 * battery.cells, jump: 150 * battery.cells } : { high: 0, jump: 0 };
+
 /** Gründe, warum dieser Akku auf dieser Seite jetzt nicht gestartet werden darf. */
 function startBlockers(battery, status, mode) {
   if (!status) return [t('Noch keine Daten vom Ladegerät.')];
   if (status.state === STATE.WORKING) return [t('Auf dieser Seite läuft schon etwas.')];
-  if (![STATE.IDLE, STATE.DONE, STATE.READY].includes(status.state)) {
+  if (!canStart(status)) {
     return [status.error || t('Die Seite ist nicht bereit: {0}', stateName(status.state))];
   }
   if (!hasBalancer(battery.type)) return packBlockers(battery, status, mode);
@@ -408,6 +460,24 @@ function startBlockers(battery, status, mode) {
   const charging = mode === 'balance' || mode === 'charge';
   if (charging && battery.chargeMv && Math.max(...status.cells) >= battery.chargeMv) blockers.push(t('Der Akku ist schon bei {0} je Zelle oder darüber.', volts(battery.chargeMv)));
   return blockers;
+}
+
+/**
+ * Zellspannungen, die der gewählte Akkutyp haben kann, die aber auch zu einem Typ mit niedrigerer Endspannung passen.
+ * Unmögliche Spannungen sperrt schon startBlockers(). LiPo und LiIon lassen sich an der Spannung nicht unterscheiden.
+ * Ein LiFe-Akku liegt in Ruhe fast immer bei 3,2 bis 3,4 V, ein voller LiPo bei knapp 4,2 V.
+ */
+function typeDoubt(battery, cells, mode) {
+  if (mode === 'discharge' || !hasBalancer(battery.type) || !cells.length) return '';
+  const lowest = Math.min(...cells);
+  const highest = Math.max(...cells);
+  if (battery.type !== 'LiFe' && highest <= 3400) {
+    return t('Die Zellen liegen bei {0}. Das passt zu einem fast leeren {1}, aber auch zu einem LiFe. Ein LiFe verträgt höchstens 3,65 V je Zelle. Mit diesen Einstellungen würde er überladen.', volts(highest), battery.type);
+  }
+  if (battery.type === 'LiHV' && mode !== 'storage' && lowest >= 4120 && highest <= 4230) {
+    return t('Die Zellen liegen bei {0}. Das passt zu einem LiHV, aber auch zu einem vollen LiPo. Ein LiPo verträgt höchstens 4,20 V je Zelle. Mit diesen Einstellungen würde er überladen und könnte Feuer fangen.', volts(highest));
+  }
+  return '';
 }
 
 const volts = mv => decimal(mv / 1000, 2) + ' V';
@@ -591,9 +661,42 @@ function compareFile(text, existing, newId) {
   return result;
 }
 
+/** Runde Achsenwerte, die min bis max einschließen: höchstens fünf Abschnitte, Schritte ab 0,05. */
+function axisTicks(min, max) {
+  const step = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20].find(s => Math.ceil(max / s - 1e-6) - Math.floor(min / s + 1e-6) <= 5) || 50;
+  let first = Math.floor(min / step + 1e-6);
+  let last = Math.ceil(max / step - 1e-6);
+  // Eine gleichbleibende Spannung liegt sonst genau auf dem Rand.
+  while (last - first < 2) { last++; if (first > 0 && last - first < 2) first--; }
+  return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toFixed(2)));
+}
+
+/** Teilt einen Verlauf dort, wo Messwerte fehlen, damit dort keine Linie entsteht. */
+function withoutGaps(points) {
+  const steps = points.slice(1).map((point, i) => point[0] - points[i][0]).sort((a, b) => a - b);
+  // Bei langen Vorgängen fehlt absichtlich jeder zweite Punkt, deshalb zählt auch der übliche Abstand.
+  const most = Math.max(60, 4 * (steps[steps.length >> 1] || 0));
+  const parts = [];
+  points.forEach((point, i) => { if (i && point[0] - points[i - 1][0] <= most) parts.at(-1).push(point); else parts.push([point]); });
+  return parts;
+}
+
+/** Wenige Messpunkte fürs Protokoll: in festen Abständen, dazu jeder Sprung mit dem Punkt davor. */
+function keyPoints(points) {
+  if (!points.length) return [];
+  const step = Math.max(60, (points.at(-1)[0] - points[0][0]) / 40);
+  const jumps = (a, b) => Math.abs(b[1] - a[1]) > 0.02 * a[1] || Math.abs(b[2] - a[2]) > Math.max(0.1, 0.1 * a[2]);
+  let shownAt = -Infinity;
+  return points.filter((point, i) => {
+    const wanted = point[0] - shownAt >= step || i === points.length - 1 || jumps(point, points[i + 1]) || i && jumps(points[i - 1], point);
+    if (wanted) shownAt = point[0];
+    return wanted;
+  });
+}
+
 /** Vorschlag für den Entladestrom: 0,5 C, höchstens 1 A. */
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { program, chargeLimit, supports, runPlan, secondsLeft, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, batteryProblems, FrameReader, toQrText, fromQrText, stickerNumber, stickersOf, setStickers };
+  module.exports = { program, chargeLimit, ownLimit, OWN_LIMIT_MIN, supports, runPlan, secondsLeft, secondsToLimit, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, parseStatus, programMatches, startBlockers, typeDoubt, batteryProblems, FrameReader, toQrText, fromQrText, stickerNumber, stickersOf, setStickers, axisTicks, withoutGaps, voltageGuard, keyPoints, typeWithoutCells, needsSwitch, switchBlockers, switchBattery };
 }

@@ -8,7 +8,7 @@
 - Charge on a fireproof surface. Do not use swollen, damaged or hot batteries.
 - After every start, compare battery type, cell count and current with the charger's display.
 - What is printed on the battery or in its data sheet always comes first.
-- Ladewurm is an unofficial test version. The end of the options page lists what has been checked on a real charger.
+- Ladewurm is an unofficial test version. "About Ladewurm" in the options lists what has been checked on a real charger.
 
 ## Install and connect
 
@@ -66,9 +66,15 @@ The printed code still holds the values from the day you printed it. If a phone 
 3. Under "Values for this start" you can change current and voltage with minus and plus. This applies to that one run only.
 4. Tap the start button, read the summary and confirm.
 
+**Wrong battery type selected?** If the cell voltage cannot belong to the battery type, the app does not start. If it could also be a LiFe or a full LiPo, it asks you first. It cannot detect every mix-up: LiPo and Li-Ion have almost the same voltage. The QR code on the battery is the safest way, because it always opens the right profile.
+
+**Stop at a certain amount?** Turn on your own stop limit under "Options", "Charge". "Values for this start" then shows the field "Stop at". Enter 3300 mAh there, for example. The limit applies to that one run only. If you leave the field empty, there is no limit of your own. The stop only works while the app is connected to the charger.
+
 **Which function?** "Balance charge" is the right choice for lithium batteries. "Storage" brings the battery to storage voltage when you will not use it for a few days. "Discharge" empties it, so charge it again soon.
 
 **NiMH, NiCd and lead batteries** have no balance plug. The app cannot detect type and cell count by itself and asks you before the start. Check both carefully.
+
+When charging NiMH and NiCd, the app stops the run if there is more than 1.85 V per cell (11.1 V for 6 cells), if the voltage suddenly jumps, or once 130 percent of the capacity has been charged. This only works while it is connected to the charger, so stay nearby. After such a stop, disconnect the battery and check plugs, cables and battery.
 
 ## During a run
 
@@ -83,7 +89,8 @@ The printed code still holds the values from the day you printed it. If a phone 
 ## Phone notifications
 
 - Ladewurm tells you when a run has finished, an error occurs or the connection is lost for a while.
-- Allow notifications in the options for this.
+- Allow notifications under "Options", "Notifications" for this.
+- **Reminder to check:** There you can also have the app notify you every 5, 15 or 30 minutes with voltage, current and amount while something is running.
 - **Important on Samsung phones:** Tap "Open app settings" there, then "Battery", and choose "Unrestricted". Otherwise Android may close the app in the background.
 
 ## Back up and transfer batteries
@@ -102,11 +109,13 @@ The app looks for new versions by itself. In the options you can also search rig
 |---|---|
 | No charger found | Turn on Bluetooth, close the SkyRC app, move closer. |
 | Connected, but no data | Unplug the USB cable between charger and PC. |
+| The charger does not react to its own buttons | It is locked while the app is connected. Tap "Disconnect" in the app. |
 | The device code does not match | The correct code is now on the charger's display. |
 | Balance plug shifted or without contact | Unplug it and plug it back in straight, with the black wire on the minus side. |
+| A LiPo does not start because the side is still set to NiMH, NiCd or Pb | The charger does not measure cells then. Tap "Switch side A to LiPo" on the battery page, then start as usual. |
 | Battery type or cell count does not match | Compare the battery profile with the label. Do not just change it until it starts. |
 | No phone notification | Allow notifications and choose "Unrestricted" under "Battery". |
-| Something else | Open the connection log in the options and copy it. It does not contain the Bluetooth address or the device code. |
+| Something else | Open the connection log under "Charger" in the options and copy it. It does not contain the Bluetooth address or the device code. |
 
 ## Data sheet: battery types
 
@@ -147,4 +156,4 @@ All voltages are per cell. **The label or data sheet of your battery always come
 
 **Only on the charger, not in the app:** parallel charging up to 35 A, external discharge, power supply mode, re-peak, cycle, AGM and cold charge.
 
-**Sources:** SkyRC manual for model 100196 (V63, pages 5 to 7, 11 and 20), Panasonic Ni-MH Handbook, Power-Sonic Technical Manual. The app's charge current suggestions are our own cautious values within these limits.
+**Sources:** SkyRC manual for model 100196 (V63, pages 5 to 7, 11 and 20), Panasonic Ni-MH Handbook, Power-Sonic Technical Manual, Analog Devices on the LTC4010 (voltage limit for NiMH and NiCd). The app's charge current suggestions are our own cautious values within these limits.

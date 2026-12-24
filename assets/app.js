@@ -33,6 +33,7 @@ function log(raw) {
 
 const LANGUAGES = [['en', 'English'], ['de', 'Deutsch']];
 const THEMES = [['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']];
+const REMIND_MINUTES = [5, 15, 30];
 const DISPLAYS = [
   ['cells', 'Zellspannungen'],
   ['left', 'Restzeit (geschätzt)'],
@@ -45,7 +46,7 @@ const DISPLAYS = [
   ['labels', 'QR-Codes drucken und speichern'],
   ['protocol', 'Verbindungsprotokoll'],
 ];
-const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, notes: true, labelMm: 28, labelText: true, ...load('optionen.v1', {}) };
+const options = { language: 'en', theme: 'auto', hidden: [], autoUpdate: true, notes: true, ownLimit: false, remind: false, remindMinutes: 15, labelMm: 28, labelText: true, ...load('optionen.v1', {}) };
 const shown = key => !options.hidden.includes(key);
 
 function applyTheme() {
@@ -117,7 +118,12 @@ function sendNoteTexts() {
     endedText: t('Das Ladegerät hat aufgehört, aber nicht „fertig“ gemeldet. Bitte dort nachsehen.'),
     stopped: t('Gestoppt: {0}'),
     look: t('Bitte am Ladegerät nachsehen.'),
+    remindMinutes: options.remind ? options.remindMinutes : 0,
+    remind: t('Zeit zum Nachsehen'),
     limitText: t(LIMIT_TEXT),
+    ownLimitText: t(OWN_LIMIT_TEXT),
+    voltageText: t(VOLTAGE_TEXT),
+    stopFailed: t(STOP_FAILED_TEXT),
     lost: t('Verbindung zum Ladegerät verloren'),
     lostText: t('Der Vorgang läuft dort vermutlich weiter. Ob er fertig wird, sieht die App gerade nicht. Bitte nachsehen.'),
     killed: t('Überwachung unterbrochen'),
@@ -127,6 +133,9 @@ function sendNoteTexts() {
 }
 
 const LIMIT_TEXT = 'Die App hat gestoppt, weil 130 Prozent der Kapazität geladen sind. Das Ladegerät hat das Ende nicht erkannt. Prüfe, ob der Akku warm ist.';
+const OWN_LIMIT_TEXT = 'Die App hat bei {0} mAh gestoppt, wie du es eingestellt hast.';
+const VOLTAGE_TEXT = 'Die App hat gestoppt, weil die Spannung unmöglich hoch oder plötzlich stark gestiegen ist. Oft ist ein Stecker lose oder eine Zelle defekt. Trenne den Akku, prüfe Stecker und Kabel und fühl, ob er heiß ist. Lade ihn nicht einfach weiter.';
+const STOP_FAILED_TEXT = 'Die App wollte stoppen, aber das Ladegerät läuft weiter. Bitte sofort am Ladegerät stoppen!';
 
 const sharedInfo = { A: '', B: '' };
 
@@ -140,11 +149,13 @@ function shareRunInfo(side) {
   const mode = jobs[side]?.mode || running?.mode;
   const label = [name, mode && t(MODES[mode].name)].filter(Boolean).join(' · ');
   const left = timeLeft(side);
-  const step = 5 * 60000;
+  // Kurz vor dem Ende wären fünf Minuten zu grob.
+  const step = (left < 600 ? 1 : 5) * 60000;
   const finish = left === null ? 0 : Math.round((Date.now() + left * 1000) / step) * step;
   if (sharedInfo[side] === label + finish) return;
   sharedInfo[side] = label + finish;
-  window.Ladegeraet.setRunInfo(side, label, String(finish), String(jobs[side]?.limit || 0));
+  const { high = 0, jump = 0 } = jobs[side]?.guard || {};
+  window.Ladegeraet.setRunInfo(side, label, String(finish), String(jobs[side]?.limit || 0), Boolean(jobs[side]?.own), String(high), String(jump));
 }
 
 /** Android ruft das auch auf, wenn man aus den Einstellungen zurückkommt. */
@@ -157,30 +168,37 @@ function renderNotes() {
     : allowed ? t('Ladewurm meldet sich, wenn ein Vorgang fertig ist, ein Fehler auftritt oder die Verbindung länger als eine Minute fehlt.')
       : t('Android erlaubt Ladewurm noch keine Meldungen. Beim ersten Start fragt Android danach, oder du erlaubst sie hier.');
   $('notesAllow').hidden = !options.notes || allowed;
+  $('remind').hidden = !options.notes;
+  $('remindChoice').hidden = !options.remind;
   $('batteryText').hidden = $('batteryFree').hidden = !options.notes || free;
 }
 $('notesAllow').onclick = () => window.Ladegeraet.openSettings('notes');
 $('batteryFree').onclick = () => window.Ladegeraet.openSettings('app');
+
+/** Schalter für eine Option mit nur an und aus. */
+function toggle(key, text, apply = () => {}) {
+  const label = element('label', text);
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = options[key];
+  box.onchange = () => { options[key] = box.checked; save('optionen.v1', options); apply(); };
+  label.append(box);
+  return label;
+}
 
 function openOptions() {
   $('languageChoice').replaceChildren(...LANGUAGES.map(([value, title]) => optionButton('language', value, title, applyLanguage)));
   $('themeChoice').replaceChildren(...THEMES.map(([value, title]) => optionButton('theme', value, t(title), applyTheme)));
   $('functionSwitches').replaceChildren(...Object.entries(MODES).map(([key, mode]) => switchRow(key, t(mode.name))));
   $('displaySwitches').replaceChildren(...DISPLAYS.map(([key, text]) => switchRow(key, t(text))));
-  const auto = element('label', t('Beim Start nach Updates suchen'));
-  const box = document.createElement('input');
-  box.type = 'checkbox';
-  box.checked = options.autoUpdate;
-  box.onchange = () => { options.autoUpdate = box.checked; save('optionen.v1', options); };
-  auto.append(box);
-  $('updateSwitch').replaceChildren(auto);
-  const notes = element('label', t('Meldung aufs Handy'));
-  const notesBox = document.createElement('input');
-  notesBox.type = 'checkbox';
-  notesBox.checked = options.notes;
-  notesBox.onchange = () => { options.notes = notesBox.checked; save('optionen.v1', options); sendNoteTexts(); renderNotes(); };
-  notes.append(notesBox);
-  $('notesSwitch').replaceChildren(notes);
+  $('updateSwitch').replaceChildren(toggle('autoUpdate', t('Beim Start nach Updates suchen')));
+  const changed = () => { sendNoteTexts(); renderNotes(); };
+  $('notesSwitch').replaceChildren(toggle('notes', t('Meldung aufs Handy'), changed));
+  $('remindSwitch').replaceChildren(toggle('remind', t('Ans Nachsehen erinnern'), changed));
+  $('remindChoice').replaceChildren(...REMIND_MINUTES.map(minutes => optionButton('remindMinutes', minutes, t('{0} min', minutes), sendNoteTexts)));
+  // Stoppen kann nur die Android-App.
+  $('ownLimit').hidden = !canNotify;
+  $('ownLimitSwitch').replaceChildren(toggle('ownLimit', t('Eigene Stoppgrenze in mAh')));
   renderNotes();
   $('optionsHint').textContent = '';
   if (view !== 'options') show('options');
@@ -258,7 +276,9 @@ function onLinkEvent(type, value, extra) {
     setLinkText('Verbunden mit {0}', value);
     poll();
   }
-  if (type === 'limit') tell(`${t('Seite {0}', value)}: ${t(LIMIT_TEXT)}`);
+  const alarm = { limit: LIMIT_TEXT, voltage: VOLTAGE_TEXT, stopFailed: STOP_FAILED_TEXT }[type];
+  if (type === 'ownLimit') tell(`${t('Seite {0}', value)}: ${t(OWN_LIMIT_TEXT, extra)}`);
+  if (alarm) tell(`${t('Seite {0}', value)}: ${t(alarm)}`);
   if (type === 'error') {
     disconnected();
     setLinkText(value, extra && t(extra));
@@ -272,6 +292,7 @@ function disconnected() {
   resistances.A = resistances.B = null;
   measuring?.resolve(null);
   programs.A = programs.B = null;
+  setTo.A = setTo.B = null;
   // Nach dem Trennen kennt Android die Lademenge nicht mehr, deshalb muss sie neu geschickt werden.
   sharedInfo.A = sharedInfo.B = '';
   codeKnown = false;
@@ -301,7 +322,7 @@ let queue = Promise.resolve();
 function onBytes(bytes) {
   for (const frame of reader.push(bytes)) {
     // Laufende Abfragen würden das Protokoll füllen.
-    if (frame[2] !== COMMAND.STATUS) log(t('empfangen {0}', loggedAnswer(frame)));
+    if (!(waiting?.quiet && waiting.command === frame[2]) && frame[2] !== COMMAND.STATUS) log(t('empfangen {0}', loggedAnswer(frame)));
     if (frame[2] === COMMAND.PROGRAM && (frame[10] || frame[11])) firmware = `${frame[10]}.${String(frame[11]).padStart(2, '0')}`;
     if (frame[2] === COMMAND.MEASURE) { if (measuring && SIDES[measuring.side] === frame[3]) measuring.resolve(frame); continue; }
     // Bestätigungen für Start und Stopp nennen nicht immer die Seite.
@@ -310,13 +331,13 @@ function onBytes(bytes) {
   }
 }
 
-function request(frame) {
+function request(frame, quiet = false) {
   const answer = queue.then(() => new Promise((resolve, reject) => {
     if (!connected) { reject(new Error(t('Nicht verbunden.'))); return; }
     const finish = result => { clearTimeout(timer); waiting = null; resolve(result); };
     const timer = setTimeout(() => finish(null), ANSWER_MS);
-    waiting = { command: frame[2], side: frame[3], resolve: finish };
-    if (frame[2] !== COMMAND.STATUS) log(t('gesendet {0}', hex(frame)));
+    waiting = { command: frame[2], side: frame[3], quiet, resolve: finish };
+    if (!quiet && frame[2] !== COMMAND.STATUS) log(t('gesendet {0}', hex(frame)));
     Promise.resolve(link.send(frame)).catch(error => { log(t('Senden: {0}', error.message)); finish(null); });
   }));
   queue = answer.catch(() => {});
@@ -358,10 +379,30 @@ async function checkCode() {
   }
 }
 
+const otherSide = side => side === 'A' ? 'B' : 'A';
+const sentCells = { A: [], B: [] }; // Zellen aus der Antwort, bevor fremde aussortiert sind.
+
+/** true, wenn das Ladegerät für beide Seiten dieselben Zellen meldet, bis auf die erlaubte Abweichung in mV. */
+const sameCells = tolerance => sentCells.A.length > 0 && sentCells.A.length === sentCells.B.length
+  && sentCells.A.every((mv, i) => Math.abs(mv - sentCells.B[i]) <= tolerance);
+
+/**
+ * Steht eine Seite auf NiMH, NiCd oder Pb, misst das Ladegerät dort keine Zellen. Der D200neo schickt in der Antwort
+ * dann die Zellen der anderen Seite mit. Sie dürfen weder in die Anzeige noch in die Prüfungen vor dem Start.
+ */
+function withOwnCells(side, s) {
+  sentCells[side] = s.cells;
+  const running = programs[side]?.type || jobs[side]?.type;
+  const type = s.state !== STATE.WORKING ? setTo[side]?.type : running && (hasBalancer(running) ? '' : running);
+  // Ist der eingestellte Typ noch nicht gelesen, sind gleiche Zellen auf beiden Seiten verdächtig.
+  return type || type === undefined && sameCells(5) ? { ...s, cells: [], wiring: '' } : s;
+}
+
 async function readStatus(side) {
   const answer = await request(statusFrame(side));
   const before = status[side];
   status[side] = answer ? parseStatus(answer) : null;
+  if (status[side]) status[side] = withOwnCells(side, status[side]);
   // Läuft die Zeit rückwärts, hat ein neuer Vorgang begonnen.
   if (before && status[side]?.seconds < before.seconds) programs[side] = null;
   remember(side, status[side]);
@@ -429,6 +470,25 @@ async function readProgram(side) {
   render();
 }
 
+// Akkutyp ohne Zellmessung, auf dem eine Seite am Ladegerät steht, zum Beispiel NiMH: { type, next }. Bei Lithium ist type
+// leer, ohne Antwort undefined.
+const setTo = { A: null, B: null };
+
+/** Liest, ob die Seite auf einem Typ ohne Zellmessung steht. Er lässt sich auch am Ladegerät ändern, deshalb immer wieder. */
+async function readSetType(side, now = false) {
+  const s = status[side];
+  if (!s || s.state === STATE.WORKING || !sentCells[side].length && !onlyMain(s)) { setTo[side] = null; return; }
+  if (!codeKnown || !now && (busy || measuring || Date.now() < (setTo[side]?.next || 0))) return;
+  const before = setTo[side]?.type;
+  const answer = await request(programFrame(side, chargerCode()), true);
+  const type = answer ? typeWithoutCells(answer) : undefined;
+  setTo[side] = { type, next: Date.now() + 15000 };
+  if (type === before) return;
+  if (answer) log(t('empfangen {0}', loggedAnswer(answer)));
+  if (type && sentCells[side].length) log(t('Seite {0} steht auf {1}, diese Zellen gehören nicht dazu: {2} mV', side, type, sentCells[side].join(', ')));
+  await readStatus(side);
+}
+
 const lostContact = { A: 0, B: 0 }; // Abfragen in Folge, bei denen die Zellen während eines Vorgangs fehlen.
 
 /** Stoppt einen Vorgang dieser App, wenn der Balancer-Stecker den Kontakt verliert. Beim Start waren alle Zellen da. */
@@ -464,6 +524,8 @@ async function poll() {
         await checkContact('B');
         await readProgram('A');
         await readProgram('B');
+        await readSetType('A');
+        await readSetType('B');
         $('silent').hidden = !connected || Boolean(status.A || status.B);
       } catch (error) {
         // Weiter abfragen, sonst bliebe eine veraltete Anzeige stehen.
@@ -508,14 +570,84 @@ async function sendStop(side) {
   return false;
 }
 
-/** Startet und liest danach zurück, was das Ladegerät wirklich eingestellt hat. Passt es nicht, wird gestoppt. */
-async function startSide(side, battery, mode) {
+/**
+ * Stellt eine Seite von NiMH, NiCd oder Pb auf den Lithium-Akku um, damit das Ladegerät die Zellen misst. Dafür gibt es
+ * keinen eigenen Befehl: Die App startet Balance-Laden mit 0,1 A und stoppt sofort wieder, die Einstellung bleibt.
+ * Gibt einen Text zurück, wenn etwas nicht geklappt hat. Alle Prüfungen vor dem richtigen Start kommen danach wie sonst.
+ */
+async function switchSide(side, battery) {
   if (stopping.has(side)) return t('Der Stopp auf dieser Seite läuft noch. Bitte gleich noch einmal versuchen.');
   if (measuring) return t('Es läuft schon eine Messung.');
   const before = await readStatus(side);
-  const blockers = startBlockers(battery, before, mode);
+  if (!needsSwitch(battery, before, setTo[side]?.type)) return t('Bitte noch einmal versuchen.');
+  const blockers = switchBlockers(battery, before);
   if (blockers.length) return blockers.join(' ');
-  jobs[side] = { id: battery.id, name: battery.name, mode, type: battery.type, plan: before.cells.length ? runPlan(battery, mode, before.cells) : null, limit: chargeLimit(battery, mode), at: Date.now() };
+  const helper = switchBattery(battery);
+  let settings = null;
+  let failed = '';
+  try {
+    await request(startFrame(side, helper, 'balance'));
+    settings = await request(programFrame(side, chargerCode()));
+  } catch (error) {
+    failed = error.message;
+  }
+  // Der Start kann verzögert anlaufen. Deshalb gilt der Stopp erst, wenn die Seite eine Weile ruhig bleibt.
+  let calm = 0;
+  for (let i = 0; i < 12 && calm < 4; i++) {
+    if (!calm && !await stopSide(side)) return t('Stopp nicht bestätigt. Bitte am Ladegerät stoppen!');
+    await wait(600);
+    const now = await readStatus(side);
+    if (now?.state === STATE.ERROR) failed ||= t('Das Ladegerät meldet: {0}.', now.error);
+    calm = now && canStart(now) ? calm + 1 : 0;
+  }
+  if (calm < 4) return `${failed} ${t('Bitte am Ladegerät nachsehen, ob etwas läuft.')}`.trim();
+  await readSetType(side, true);
+  await readStatus(side);
+  if (status[side]?.cells.length) return '';
+  if (failed) return failed;
+  if (!settings || !programMatches(settings, helper, 'balance')) return t('Das Ladegerät hat die Umstellung nicht übernommen. Trenne in der App die Verbindung, dann lässt sich das Ladegerät wieder direkt bedienen, und stell die Seite dort auf {0}.', battery.type);
+  return t('Die Seite steht jetzt auf {0}, aber es kommen keine Zellspannungen. Bitte den Balancer-Stecker prüfen.', battery.type);
+}
+
+async function switchPicked() {
+  const { side } = picked;
+  const battery = current;
+  const text = [t('Seite {0} auf {1} umstellen?', side, battery.type),
+    t('Die Seite steht am Ladegerät noch auf {0}. Damit misst es keine einzelnen Zellen.', setTo[side].type),
+    t('Zum Umstellen startet die App kurz Balance-Laden mit {0} A für {1} mit {2} Zellen und stoppt sofort wieder. Danach prüft sie die Zellen, und du startest wie gewohnt.', decimal(SWITCH_AMPS, 1), battery.type, battery.cells),
+    t('Prüfe vorher: Ist es wirklich dieser Akku, und steckt der Balancer-Stecker richtig?')];
+  if (!await ask(text.join('\n\n'), t('Umstellen'))) return;
+  busy = true;
+  render();
+  log(t('Seite {0} auf {1} umstellen?', side, battery.type));
+  let problem = '';
+  try { problem = await switchSide(side, battery); } catch (error) { problem = `${error.message} ${t('Bitte am Ladegerät nachsehen, ob etwas läuft.')}`; }
+  busy = false;
+  log(problem || t('Umgestellt, das Ladegerät misst die Zellen.'));
+  render();
+  if (problem) await ask(problem, '');
+}
+
+/** Startet und liest danach zurück, was das Ladegerät wirklich eingestellt hat. Passt es nicht, wird gestoppt. */
+async function startSide(side, battery, mode, own = 0) {
+  if (stopping.has(side)) return t('Der Stopp auf dieser Seite läuft noch. Bitte gleich noch einmal versuchen.');
+  if (measuring) return t('Es läuft schon eine Messung.');
+  let before = await readStatus(side);
+  let blockers = startBlockers(battery, before, mode);
+  if (blockers.length) return blockers.join(' ');
+  if (hasBalancer(battery.type)) {
+    // Alle Prüfungen stützen sich auf die Zellen. Deshalb direkt vor dem Start sicherstellen, dass es die eigenen sind.
+    await readSetType(side, true);
+    const type = setTo[side]?.type;
+    if (type === undefined) return t('Das Ladegerät hat nicht gemeldet, auf welchen Akkutyp die Seite eingestellt ist. Bitte noch einmal versuchen.');
+    if (type) return t('Die Seite steht am Ladegerät noch auf {0}. Damit misst es keine einzelnen Zellen.', type);
+    await readStatus(otherSide(side));
+    before = await readStatus(side);
+    blockers = startBlockers(battery, before, mode);
+    if (sameCells(0)) blockers.push(t('Das Ladegerät meldet für beide Seiten genau dieselben Zellen. Prüfe die Balancer-Stecker und versuch es noch einmal.'));
+    if (blockers.length) return blockers.join(' ');
+  }
+  jobs[side] = { id: battery.id, name: battery.name, mode, type: battery.type, plan: before.cells.length ? runPlan(battery, mode, before.cells) : null, limit: own || chargeLimit(battery, mode), own: own > 0, guard: voltageGuard(battery, mode), at: Date.now() };
   save('jobs.v1', jobs);
   let problem = '';
   try {
@@ -566,19 +698,19 @@ $('askInput').onkeydown = event => { if (event.key === 'Enter') $('ask').close('
 $('askYes').onclick = () => $('ask').close('yes');
 $('askNo').onclick = () => $('ask').close('');
 
-function summary(battery, mode) {
+function summary(battery, mode, own = 0) {
   const chemistry = CHEMISTRIES[battery.type];
   const pack = `${battery.type} ${battery.cells}S`;
   const charge = decimal(chargeCurrent(battery, mode), 1);
   const discharge = decimal(battery.dischargeA, 1);
   if (mode === 'discharge') return t('{0}, entlädt mit {1} A bis {2} je Zelle', pack, discharge, volts(battery.cutoffMv ?? chemistry.cutoff));
-  if (chemistry.peak) return t('{0}, {1} A bis zum Delta-Peak von {2} mV, die App stoppt spätestens bei {3} mAh', pack, charge, chemistry.peak, chargeLimit(battery, mode));
+  if (chemistry.peak) return t('{0}, {1} A bis zum Delta-Peak von {2} mV, die App stoppt spätestens bei {3} mAh', pack, charge, chemistry.peak, own || chargeLimit(battery, mode));
   if (mode === 'storage') return t('{0}, lädt mit {1} A oder entlädt mit {2} A, Ziel {3} je Zelle', pack, charge, discharge, volts(chemistry.storage));
   return t('{0}, {1} A, Ziel {2} je Zelle', pack, charge, volts(battery.chargeMv ?? chemistry.charge));
 }
 
 async function startPicked() {
-  const { battery, changes, problems } = oneRun();
+  const { battery, changes, problems, own } = oneRun();
   if (problems.length) return;
   const { side, mode } = picked;
   const cells = status[side]?.cells || [];
@@ -590,26 +722,34 @@ async function startPicked() {
     const sure = `${t('Ohne Balancer-Stecker kann die App Akkutyp und Zellenzahl nicht prüfen. Eine falsche Angabe kann den Akku zerstören oder in Brand setzen.')}\n\n${t('Steht auf deinem Akku wirklich {0} mit {1} V, also {2} Zellen?', battery.type, nominal, battery.cells)}`;
     if (!await ask(sure, t('Ja, das stimmt'))) return;
   }
+  const doubt = typeDoubt(battery, cells, mode);
+  if (doubt) {
+    const sure = [t('Stimmt der Akkutyp?'), doubt, t('Sieh auf dem Aufdruck nach. Die App kann nicht jede Verwechslung erkennen.')];
+    if (!await ask(sure.join('\n\n'), t('Ja, es ist {0}', battery.type))) return;
+  }
   const question = mode === 'charge' && !hasBalancer(battery.type) ? '{0} auf Seite {1} laden?' : MODES[mode].question;
-  const parts = [t(question, battery.name, side), summary(battery, mode)];
+  const parts = [t(question, battery.name, side), summary(battery, mode, own)];
   if (changes.length) parts.push(t('Nur für diesen Vorgang: {0}.', changes.join(', ')));
   if (mode === 'discharge' && !battery.cutoffMv) parts.push(t('Danach ist der Akku leer. Bitte bald wieder laden oder auf Lagerspannung bringen.'));
   const warnings = [];
   if (tooStrong) warnings.push(t('Achtung: {0}', tooStrong));
   if (spread > 200) warnings.push(t('Achtung: Die Zellen liegen {0} mV auseinander.', spread));
-  if (!hasBalancer(battery.type)) warnings.push(t('Achtung: {0} ist noch nie am echten Ladegerät getestet. Vergleiche gleich nach dem Start Typ, Zellenzahl und Strom mit dem Display.', battery.type));
+  // NiMH ist am echten Ladegerät geprüft.
+  if (battery.type === 'NiMH') warnings.push(t('Vergleiche gleich nach dem Start Typ, Zellenzahl und Strom mit dem Display.'));
+  else if (!hasBalancer(battery.type)) warnings.push(t('Achtung: {0} ist noch nie am echten Ladegerät getestet. Vergleiche gleich nach dem Start Typ, Zellenzahl und Strom mit dem Display.', battery.type));
   const limit = chargeLimit(battery, mode);
-  if (limit) warnings.push(t('Der Stopp bei {0} mAh klappt nur, solange die App mit dem Ladegerät verbunden ist.', limit));
+  if (own && !limit) warnings.push(t('Der Stopp bei {0} mAh klappt nur, solange die App mit dem Ladegerät verbunden ist.', own));
+  if (limit) warnings.push(t('Der Stopp bei {0} mAh oder bei zu hoher Spannung klappt nur, solange die App mit dem Ladegerät verbunden ist.', own || limit));
   parts.push(...warnings);
   parts.push(t('Bitte bleib in der Nähe.'));
   const ok = await ask(parts.join('\n\n'), t('Jetzt starten'));
   if (!ok) return;
   log(t('Start {0}', startValues(side, battery, mode)));
   if (changes.length) log(t('Nur für diesen Vorgang: {0}.', changes.join(', ')));
-  for (const warning of warnings) log(t('Trotz Warnung gestartet. {0}', warning));
+  for (const warning of doubt ? [doubt, ...warnings] : warnings) log(t('Trotz Warnung gestartet. {0}', warning));
   busy = true;
   render();
-  const problem = await startSide(side, battery, mode);
+  const problem = await startSide(side, battery, mode, own);
   busy = false;
   log(problem || t('Gestartet und geprüft'));
   if (problem) { render(); await ask(problem, ''); } else { liveSide = side; show('home'); }
@@ -681,7 +821,7 @@ function renderSide(side) {
   else if (s.error) parts.info.textContent = s.error;
   else if (s.state === STATE.WORKING || s.state === STATE.DONE) parts.info.textContent = activity(side, s);
   else if (s.wiring) parts.info.textContent = t('Stecker prüfen');
-  else parts.info.textContent = s.cells.length ? t('{0}S bereit', s.cells.length) : onlyMain(s) ? t('ohne Balancer') : t('kein Akku');
+  else parts.info.textContent = s.cells.length ? t('{0}S bereit', s.cells.length) : onlyMain(s) ? setTo[side]?.type ? t('steht auf {0}', setTo[side].type) : t('ohne Balancer') : t('kein Akku');
 }
 
 function renderBatteries() {
@@ -715,7 +855,15 @@ function modesFor(type) {
 }
 
 let runInputs = {}; // Eingaben nur für den nächsten Vorgang, je Feld als Text.
-const oneRun = () => forOneRun(current, picked.mode, runInputs);
+const limitOffered = () => canNotify && options.ownLimit;
+function oneRun() {
+  const run = { ...forOneRun(current, picked.mode, runInputs), own: 0 };
+  if (!limitOffered()) return run;
+  const { mah, problem } = ownLimit(current, runInputs.limitMah);
+  if (problem) run.problems.push(problem);
+  if (mah) run.changes.push(t('Stopp bei {0} mAh', mah));
+  return { ...run, own: mah };
+}
 
 const HOLD_MS = 450;
 const REPEAT_MS = 90;
@@ -767,6 +915,32 @@ function buildRunFields() {
     line.append(title, stepButton('−', t('{0} verringern', name), () => step(-1)), input, element('span', unit), stepButton('+', t('{0} erhöhen', name), () => step(1)));
     return line;
   }));
+  if (picked.mode && limitOffered()) $('runFields').append(limitField());
+}
+
+/** Feld für die eigene Stoppgrenze. Es beginnt leer, die erste Taste schlägt die Kapazität vor. */
+function limitField() {
+  const name = t('Stopp bei');
+  const { max } = ownLimit(current, '');
+  const input = document.createElement('input');
+  input.inputMode = 'numeric';
+  input.dataset.field = 'limitMah';
+  input.placeholder = t('aus');
+  input.setAttribute('aria-label', `${name} (mAh)`);
+  input.value = runInputs.limitMah ?? '';
+  input.oninput = () => { runInputs.limitMah = input.value; render(); };
+  const step = direction => {
+    const from = /^\d+$/.test(input.value.trim()) ? Number(input.value) : null;
+    const next = from === null ? current.capacity : from + direction * (current.capacity < 1000 ? 10 : 100);
+    input.value = runInputs.limitMah = String(Math.min(max, Math.max(OWN_LIMIT_MIN, next)));
+    render();
+  };
+  const line = element('div', '', 'runField');
+  const title = element('div', name);
+  title.append(element('span', t('höchstens {0} mAh, leer: aus', max)));
+  line.append(title, stepButton('−', t('{0} verringern', name), () => step(-1)), input, element('span', 'mAh'), stepButton('+', t('{0} erhöhen', name), () => step(1)));
+  line.classList.add('wide');
+  return line;
 }
 $('runReset').onclick = () => { runInputs = {}; buildRunFields(); render(); };
 
@@ -797,6 +971,7 @@ function renderUse() {
   $('measure').hidden = $('measured').hidden = !shown('measure') || !hasBalancer(current.type);
   let hint = '';
   let blocked = true;
+  let switching = false;
   if (busy) hint = t('Startet und prüft …');
   else if (!connected) hint = t('Zuerst auf der Startseite mit dem Ladegerät verbinden.');
   else if (measuring) hint = t('Misst, das dauert einige Sekunden …');
@@ -805,11 +980,18 @@ function renderUse() {
   else {
     const blockers = [...run.problems, ...startBlockers(run.battery, status[picked.side], picked.mode)];
     blocked = blockers.length > 0 || !picked.mode;
-    hint = blockers.join(' ') || (picked.mode ? summary(run.battery, picked.mode) : t('Laden oder Lagern wählen.'));
+    switching = needsSwitch(current, status[picked.side], setTo[picked.side]?.type);
+    hint = blockers.join(' ') || (picked.mode ? summary(run.battery, picked.mode, run.own) : t('Laden oder Lagern wählen.'));
+  }
+  if (switching) {
+    const wrong = switchBlockers(current, status[picked.side]);
+    hint = [t('Die Seite steht am Ladegerät noch auf {0}. Damit misst es keine einzelnen Zellen.', setTo[picked.side].type), ...wrong].join(' ');
+    blocked = wrong.length > 0;
   }
   $('useHint').textContent = hint;
   $('start').disabled = blocked;
-  $('start').textContent = !picked.mode || !picked.side ? t('Starten') : t('{0} auf Seite {1}', t(MODES[picked.mode].name), picked.side);
+  $('start').onclick = switching ? switchPicked : startPicked;
+  $('start').textContent = switching ? t('Seite {0} auf {1} umstellen', picked.side, current.type) : !picked.mode || !picked.side ? t('Starten') : t('{0} auf Seite {1}', t(MODES[picked.mode].name), picked.side);
   $('measure').disabled = busy || Boolean(measuring) || status[picked.side]?.cells.length !== current.cells;
 }
 
@@ -848,8 +1030,34 @@ function duration(seconds) {
 }
 
 /** Merkt sich alle 10 Sekunden einen Punkt. Läuft die Zeit rückwärts, hat ein neuer Vorgang begonnen. */
+/** Holt die Messpunkte, die Android aufgezeichnet hat, während diese Seite im Hintergrund war. */
+function catchUp(side) {
+  const points = JSON.parse(window.Ladegeraet?.history?.(side) || '[]').map(([seconds, mv, ma, mah]) => [seconds, mv / 1000, ma / 1000, mah]);
+  if (!points.length) return;
+  // Android zeichnet erst auf, seit die App läuft. Davor zählt der gespeicherte Verlauf.
+  traces[side] = [...traces[side].filter(point => point[0] < points[0][0]), ...points];
+  save('verlauf.v1', traces);
+}
+
+const wasRunning = { A: false, B: false };
+/** Wie oft hintereinander nichts lief. Ein einzelnes Mal kann ein Übergang sein. */
+const idleReads = { A: 0, B: 0 };
+
 function remember(side, s) {
-  if (s?.state !== STATE.WORKING) return;
+  if (!s) return;
+  if (s.state !== STATE.WORKING) {
+    // Das Ende kann im Hintergrund gewesen sein.
+    if (wasRunning[side]) catchUp(side);
+    wasRunning[side] = false;
+    idleReads[side]++;
+    return;
+  }
+  // Auch ein sehr kurzer Vorgang davor, etwa beim Umstellen, gehört nicht in den neuen Verlauf.
+  if (idleReads[side] >= 2) traces[side] = [];
+  idleReads[side] = 0;
+  const before = traces[side].at(-1);
+  if (!wasRunning[side] || before && s.seconds - before[0] > 2 * SAMPLE_S) catchUp(side);
+  wasRunning[side] = true;
   const last = traces[side].at(-1);
   if (last && s.seconds < last[0]) traces[side] = [];
   else if (last && s.seconds - last[0] < SAMPLE_S) return;
@@ -861,7 +1069,7 @@ function remember(side, s) {
 
 /** Geschätzte Restzeit in Sekunden. Nur für Vorgänge aus der App, sonst fehlen Kapazität und Ladestand vor dem Start. */
 const timeLeft = side => jobs[side] && status[side]?.state === STATE.WORKING
-  ? secondsLeft(jobs[side].plan, jobs[side].mode, status[side], traces[side]) : null;
+  ? secondsToLimit(secondsLeft(jobs[side].plan, jobs[side].mode, status[side], traces[side]), jobs[side].own ? jobs[side].limit : 0, status[side]) : null;
 
 const energy = (side, s) => wattHours([...traces[side].filter(point => point[0] < s.seconds), [s.seconds, s.volts, s.amps, s.capacity]]);
 
@@ -878,6 +1086,9 @@ function renderLive() {
   $('liveMeasure').textContent = measuring?.side === liveSide ? t('Misst, das dauert einige Sekunden …') : t('Widerstand messen');
   $('wiring').textContent = s?.wiring || '';
   $('noBalancer').hidden = !s || !onlyMain(s) || active;
+  $('noBalancer').textContent = setTo[liveSide]?.type
+    ? t('Die Seite steht am Ladegerät auf {0}. Damit misst es keine einzelnen Zellen. Ist es ein Lithium-Akku, wähle ihn aus, dann kannst du die Seite umstellen.', setTo[liveSide].type)
+    : t('Kein Balancer-Stecker erkannt. Bei NiMH, NiCd und Pb ist das richtig. Bei LiPo, LiHV, Li-Ion und LiFe bitte einstecken.');
   $('liveCells').hidden = !shown('cells') || !s?.cells.length || Boolean(s.wiring);
   $('liveChart').hidden = !shown('chart') || !active || traces[liveSide].length < 2;
   if (!s) {
@@ -903,6 +1114,7 @@ function renderLive() {
   if (level !== null) values.push([t('Ladestand'), `≈ ${level}`, '%']);
   const left = shown('left') && working ? timeLeft(liveSide) : null;
   if (left !== null) { const [time, unit] = roughTime(left); values.push([t('Restzeit'), `≈ ${time}`, unit]); }
+  if (working && job?.own) values.push([t('Stopp bei'), job.limit, 'mAh']);
   const measured = shown('resistance') && s.cells.length && !s.wiring ? resistances[liveSide] : null;
   if (measured) values.push([t('Widerstand'), measured.total === null ? t('kein Wert') : decimal(measured.total, 1), measured.total === null ? '' : 'mΩ']);
   if (shown('temperature')) {
@@ -935,6 +1147,7 @@ let picking = null; // Zeitpunkt, den der Finger im Verlauf gerade zeigt.
 function renderCharts() {
   const points = traces[liveSide];
   $('charts').replaceChildren(chart(points, 1, t('Spannung'), 'V'), chart(points, 2, t('Strom'), 'A'));
+  if (withoutGaps(points).length > 1) $('charts').append(element('p', t('Wo die Linie unterbrochen ist, fehlen Messwerte.')));
 }
 
 function svg(tag, attributes, text) {
@@ -948,9 +1161,11 @@ function chart(points, column, title, unit) {
   const width = $('charts').clientWidth;
   const box = { left: 44, right: width - 8, top: 8, bottom: 128 };
   const values = points.map(point => point[column]);
-  const margin = Math.max(0.05, (Math.max(...values) - Math.min(...values)) * 0.1);
-  const low = Math.max(0, Math.min(...values) - margin);
-  const high = Math.max(...values) + margin;
+  // Der Strom beginnt immer bei 0 A, sonst sieht das langsame Anlaufen wie ein Sprung aus.
+  const ticks = axisTicks(unit === 'A' ? 0 : Math.min(...values), Math.max(...values));
+  const low = ticks[0];
+  const high = ticks.at(-1);
+  const digits = ticks[1] - ticks[0] < 0.09 ? 2 : 1;
   const from = points[0][0];
   const to = points.at(-1)[0];
   const x = seconds => box.left + (seconds - from) / (to - from || 1) * (box.right - box.left);
@@ -959,15 +1174,19 @@ function chart(points, column, title, unit) {
     : points.reduce((best, point) => Math.abs(point[0] - picking) < Math.abs(best[0] - picking) ? point : best);
 
   const picture = svg('svg', { viewBox: `0 0 ${width} 150`, role: 'img', 'aria-label': t('{0} im Verlauf', title) });
-  for (const value of [low, (low + high) / 2, high]) {
+  for (const value of ticks) {
     picture.append(svg('line', { x1: box.left, x2: box.right, y1: y(value), y2: y(value), stroke: 'var(--line)', 'stroke-width': 1 }));
-    picture.append(svg('text', { x: box.left - 6, y: y(value) + 4, 'text-anchor': 'end' }, decimal(value, 2)));
+    picture.append(svg('text', { x: box.left - 6, y: y(value) + 4, 'text-anchor': 'end' }, decimal(value, digits)));
   }
   picture.append(svg('text', { x: box.left, y: 146 }, duration(from)), svg('text', { x: box.right, y: 146, 'text-anchor': 'end' }, duration(to)));
-  picture.append(svg('polyline', {
-    points: points.map(point => `${x(point[0]).toFixed(1)},${y(point[column]).toFixed(1)}`).join(' '),
-    fill: 'none', stroke: `var(--line-${liveSide})`, 'stroke-width': 2, 'stroke-linejoin': 'round',
-  }));
+  for (const part of withoutGaps(points)) {
+    // Ein einzelner Punkt wird durch die runden Enden sichtbar.
+    const line = part.length > 1 ? part : [part[0], part[0]];
+    picture.append(svg('polyline', {
+      points: line.map(point => `${x(point[0]).toFixed(1)},${y(point[column]).toFixed(1)}`).join(' '),
+      fill: 'none', stroke: `var(--line-${liveSide})`, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+    }));
+  }
   if (picking !== null) picture.append(svg('line', { x1: x(picked[0]), x2: x(picked[0]), y1: box.top, y2: box.bottom, stroke: 'var(--soft)', 'stroke-width': 1 }));
   picture.append(svg('circle', { cx: x(picked[0]), cy: y(picked[column]), r: 4, fill: `var(--line-${liveSide})`, stroke: 'var(--panel)', 'stroke-width': 2 }));
 
@@ -1709,7 +1928,6 @@ $('print').onclick = openPick;
 $('openGuide').onclick = () => { $('guideText').innerHTML = GUIDE[language()]; show('guide'); };
 $('exportFile').onclick = exportBatteries;
 $('importFile').onclick = chooseFile;
-$('start').onclick = startPicked;
 $('measure').onclick = measure;
 $('showQr').onclick = openQr;
 $('edit').onclick = () => openForm(current);
@@ -1723,7 +1941,16 @@ $('code').onclick = async () => {
 };
 /** Kopfzeile, die auch dann dabei ist, wenn der Anfang des Protokolls schon weggefallen ist. */
 const logHead = () => `Ladewurm ${window.Ladegeraet?.version?.() || t('am PC')}, ${t('Firmware des Ladegeräts: {0}', firmware || t('nicht gemeldet'))}\n`;
-$('copyLog').onclick = () => navigator.clipboard.writeText(logHead() + $('log').textContent).catch(error => log(error.message));
+/** Messwerte des letzten Vorgangs je Seite. Sie sind gespeichert und stehen deshalb auch nach einem Neustart im Protokoll. */
+function logValues() {
+  return ['A', 'B'].filter(side => traces[side].length).map(side => [
+    t('Messwerte Seite {0}, letzter Vorgang', side),
+    ...keyPoints(traces[side]).map(([seconds, v, a, mah]) => `${duration(seconds)}  ${decimal(v, 2)} V  ${decimal(a, 2)} A  ${mah} mAh`),
+  ].join('\n')).join('\n\n');
+}
+$('licenses').ontoggle = () => { $('licenseText').textContent = LICENSES; };
+$('protocol').ontoggle = () => { $('logValues').textContent = logValues(); };
+$('copyLog').onclick = () => navigator.clipboard.writeText(`${logHead()}${$('log').textContent}\n${logValues()}`).catch(error => log(error.message));
 for (const button of document.querySelectorAll('.back')) button.onclick = appBack;
 
 // ---------- Sprache ----------

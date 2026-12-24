@@ -4,6 +4,23 @@
 
 The app shows a short note for each update. This page lists all public versions, newest first.
 
+## 0.31.3 (2026-12-24)
+
+- Fixed: if a side is set to NiMH, NiCd or Pb on the charger, it sends the cells of the other side. The app showed them and used them for its checks. It now ignores them, reads the set battery type right before every start and does not start if both sides report exactly the same cells.
+- New, off by default: set your own stop limit in mAh before each start. The app stops there. It only works while the app is connected.
+- New, off by default: a reminder every 5, 15 or 30 minutes to check on the battery, with voltage, current and mAh.
+- Before charging, the app now asks if the cell voltage could also belong to a LiFe or, with LiHV, to a full LiPo. It cannot detect every mix-up.
+- New under "About Ladewurm": the open projects Ladewurm builds on, what it uses from them, and their license texts.
+- The options are now sorted into groups that you can open and close.
+- The chart of a new run no longer begins with a reading from a very short run just before it.
+- If a side is still set to NiMH, NiCd or Pb on the charger, a LiPo could not be started because the charger sends no cell voltages. The app now detects this and offers to switch the side. Checked with a LiIon battery on side A.
+- Charts: the axes now use round steps such as 0.05 V, and the current always starts at 0 A.
+- Charts keep recording while the app is in the background. Missing readings now show as a gap, not as a straight line.
+- For NiMH and NiCd, the app now stops charging and notifies you if the voltage is impossibly high (above 1.85 V per cell) or suddenly jumps, for example because of a loose plug or a defective cell. This stop has not been tested on a real charger yet.
+- For these stops and the stop at 130 percent, the app keeps running in the background even if notifications are turned off.
+- The connection log now also contains voltage, current and mAh of the last run on each side, including sudden jumps.
+- Charging NiMH was checked on a real charger: 6 cells at 1.5 A on side A, ended by itself.
+
 ## 0.27 (2026-12-22)
 
 - Keep using stickers from the SkyRC app: scan one, choose the battery once, and from then on the sticker opens it. The link is part of export and import. Checked with one sticker so far.
@@ -27,7 +44,7 @@ The app shows a short note for each update. This page lists all public versions,
 - Current and target voltage for the next start are now directly above the start button, with minus and plus. They apply to that run only.
 - The app shows an approximate charge level in percent. It is estimated from the cell voltage, because the charger does not send one. There is no estimate for LiHV.
 
-There were no public versions 0.20 to 0.24.
+There were no public versions 0.20 to 0.24 and 0.28 to 0.31.2.
 
 ## 0.19 (2026-12-22)
 
@@ -73,6 +90,23 @@ There was no public version 0.17.
 
 Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlichen Versionen, die neueste zuerst.
 
+### 0.31.3 (24.12.2026)
+
+- Behoben: Steht eine Seite am Ladegerät auf NiMH, NiCd oder Pb, schickt es die Zellen der anderen Seite mit. Die App hat sie angezeigt und für ihre Prüfungen benutzt. Jetzt beachtet sie diese Werte nicht mehr, liest vor jedem Start den eingestellten Akkutyp und startet nicht, wenn beide Seiten genau dieselben Zellen melden.
+- Neu, zuerst ausgeschaltet: Vor jedem Start kannst du eine eigene Stoppgrenze in mAh eintragen. Die App stoppt dort. Das klappt nur, solange sie verbunden ist.
+- Neu, zuerst ausgeschaltet: Alle 5, 15 oder 30 Minuten erinnert dich die App ans Nachsehen, mit Spannung, Strom und mAh.
+- Vor dem Laden fragt die App jetzt nach, wenn die Zellspannung auch zu einem LiFe oder, bei LiHV, zu einem vollen LiPo passt. Jede Verwechslung erkennt sie nicht.
+- Neu unter „Über Ladewurm“: die offenen Projekte, auf denen Ladewurm aufbaut, was davon genutzt wird, und ihre Lizenztexte.
+- Die Optionen sind jetzt in Gruppen sortiert, die du auf- und zuklappen kannst.
+- Der Verlauf eines neuen Vorgangs beginnt nicht mehr mit einem Messwert aus einem sehr kurzen Vorgang direkt davor.
+- Stand eine Seite am Ladegerät noch auf NiMH, NiCd oder Pb, ließ sich kein LiPo starten, weil das Ladegerät keine Zellspannungen schickt. Die App erkennt das jetzt und bietet an, die Seite umzustellen. Mit einem LiIon-Akku auf Seite A geprüft.
+- Verlauf: Die Achsen haben jetzt runde Schritte wie 0,05 V, und der Strom beginnt immer bei 0 A.
+- Der Verlauf zeichnet auch auf, während die App im Hintergrund ist. Fehlende Messwerte erscheinen als Lücke und nicht mehr als gerade Linie.
+- Bei NiMH und NiCd stoppt die App jetzt das Laden und meldet sich, wenn die Spannung unmöglich hoch ist (über 1,85 V je Zelle) oder plötzlich springt, zum Beispiel durch einen losen Stecker oder eine defekte Zelle. Dieser Stopp ist noch nicht am echten Ladegerät geprüft.
+- Für diese Stopps und den Stopp bei 130 Prozent läuft die App auch dann im Hintergrund weiter, wenn die Meldungen ausgeschaltet sind.
+- Im Verbindungsprotokoll stehen jetzt auch Spannung, Strom und mAh des letzten Vorgangs je Seite, auch plötzliche Sprünge.
+- NiMH laden ist am echten Ladegerät geprüft: 6 Zellen mit 1,5 A auf Seite A, von selbst beendet.
+
 ### 0.27 (22.12.2026)
 
 - Aufkleber aus der SkyRC-App weiter benutzen: einmal scannen, den Akku auswählen, danach öffnet ihn der Aufkleber. Die Zuordnung bleibt beim Export und Import erhalten. Bisher mit einem Aufkleber geprüft.
@@ -96,7 +130,7 @@ Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlic
 - Strom und Zielspannung für den nächsten Start stehen jetzt direkt über dem Startknopf, mit Minus und Plus. Sie gelten nur für diesen Vorgang.
 - Die App zeigt den ungefähren Ladestand in Prozent. Er ist aus der Zellspannung geschätzt, denn das Ladegerät schickt keinen. Für LiHV gibt es keine Schätzung.
 
-Öffentliche Versionen 0.20 bis 0.24 gab es nicht.
+Öffentliche Versionen 0.20 bis 0.24 und 0.28 bis 0.31.2 gab es nicht.
 
 ### 0.19 (22.12.2026)
 

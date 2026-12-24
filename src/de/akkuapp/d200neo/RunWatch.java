@@ -1,6 +1,8 @@
 package de.akkuapp.d200neo;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Verfolgt laufende Vorgänge auch dann, wenn die Oberfläche nicht mehr abfragt, und erkennt, wie sie enden.
@@ -15,12 +17,18 @@ class RunWatch {
     static final int STOPPED = 4;
     /** Gestoppt, weil mehr geladen wurde, als in den Akku passt. */
     static final int LIMIT = 5;
+    /** Gestoppt, weil die Spannung für den Akku unmöglich hoch oder plötzlich gestiegen ist. */
+    static final int VOLTAGE = 6;
+    /** Gestoppt bei der Lademenge, die man vor dem Start selbst eingestellt hat. */
+    static final int OWN_LIMIT = 7;
 
     interface Output {
         void send(byte[] frame);
         void reconnect();
         void started(int side);
         void ended(int side, int how, int errorCode);
+        /** Die App hat mehrmals gestoppt, das Ladegerät lädt trotzdem weiter. */
+        void stopFailed(int side);
         /** Die Verbindung fehlt seit einer Minute. Der Vorgang läuft am Ladegerät vermutlich weiter. */
         void lost();
         void back();
@@ -43,6 +51,12 @@ class RunWatch {
     private static final long RETRY_LATER_MS = 120000;
     private static final long GIVE_UP_MS = 60 * 60000;
     private static final long STOP_COUNTS_MS = 15000;
+    private static final int SAMPLE_S = 10;
+    // Am Anfang steigt die Spannung von selbst schnell, erst danach zählt ein Sprung.
+    private static final int SETTLED_S = 120;
+    private static final int JUMP_WITHIN_S = 45;
+    private static final int STOPS_UNTIL_ALARM = 5;
+    private static final int MOST_SAMPLES = 1500;
 
     /** Letzte Werte einer Seite für die Anzeige. */
     static class Side {
@@ -53,11 +67,28 @@ class RunWatch {
         int milliamps;
         /** Ab dieser Menge stoppt die App. 0 heißt ohne Grenze. */
         int limitMah;
-        private boolean limitHit;
+        /** Die Grenze ist selbst eingestellt und nicht die Sicherung der App. */
+        boolean ownLimit;
+        /** Verlauf des letzten Vorgangs: Sekunden, Millivolt, Milliampere, mAh. Das Fenster liest ihn auf einem eigenen Thread. */
+        private final List<int[]> history = new ArrayList<int[]>();
+        /** Ab dieser Gesamtspannung oder diesem Anstieg stimmt etwas nicht. 0 heißt ohne Grenze. */
+        int highMv;
+        int jumpMv;
+        private int oddReads;
+        /** Der aufgezeichnete Vorgang ist sicher vorbei, der nächste beginnt einen neuen Verlauf. */
+        private boolean over;
+        /** Warum die App gerade stoppt: LIMIT, OWN_LIMIT, VOLTAGE oder 0. */
+        private int stopReason;
+        private int stopsSent;
         private int otherReads;
         private long seenAt;
         private long askedAt;
         private long stopAt = Long.MIN_VALUE / 2;
+
+        private void clearGuards() {
+            limitMah = highMv = jumpMv = oddReads = stopReason = stopsSent = 0;
+            ownLimit = false;
+        }
     }
 
     final Side[] sides = {new Side(), new Side()};
@@ -102,8 +133,8 @@ class RunWatch {
         lostReported = false;
         boolean any = anyRunning();
         for (Side side : sides) {
-            side.running = side.limitHit = false;
-            side.limitMah = 0;
+            side.running = false;
+            side.clearGuards();
         }
         if (any) output.idle();
     }
@@ -161,20 +192,30 @@ class RunWatch {
         }
         if (state == WORKING) {
             side.otherReads = 0;
+            record(side, !side.running);
             if (!side.running) {
                 side.running = true;
                 output.started(number);
             }
-            if (side.limitMah > 0 && side.mah >= side.limitMah) {
-                side.limitHit = true;
+            // Zwei Messungen hintereinander, damit ein einzelner Ausreißer nicht stoppt.
+            side.oddReads = oddVoltage(side) ? side.oddReads + 1 : 0;
+            if (side.stopReason == 0) {
+                if (side.oddReads >= 2) side.stopReason = VOLTAGE;
+                else if (side.limitMah > 0 && side.mah >= side.limitMah) side.stopReason = side.ownLimit ? OWN_LIMIT : LIMIT;
+            }
+            if (side.stopReason != 0) {
+                if (++side.stopsSent == STOPS_UNTIL_ALARM) output.stopFailed(number);
                 // Bei jedem Lesen wieder, bis das Ladegerät wirklich steht.
                 output.send(new byte[] {0x0f, 3, (byte) STOP, (byte) (number + 1), (byte) (STOP + number + 1)});
             }
             return;
         }
-        if (!side.running) return;
+        if (!side.running) {
+            side.over = true;
+            return;
+        }
         boolean stopped = now - side.stopAt < STOP_COUNTS_MS;
-        if (side.limitHit) end(number, LIMIT, 0);
+        if (side.stopReason != 0) end(number, side.stopReason, 0);
         else if (stopped) end(number, STOPPED, 0);
         else if (state == STATE_DONE) end(number, DONE, 0);
         else if (state == STATE_ERROR) end(number, ERROR, f[5] != 0 ? f[5] & 0xff : f[6] & 0xff);
@@ -182,11 +223,59 @@ class RunWatch {
         else if (++side.otherReads >= 2) end(number, ENDED, 0);
     }
 
+    private static boolean oddVoltage(Side side) {
+        if (side.highMv > 0 && side.millivolts >= side.highMv) return true;
+        if (side.jumpMv <= 0) return false;
+        synchronized (side.history) {
+            for (int i = side.history.size() - 1; i >= 0; i--) {
+                int[] point = side.history.get(i);
+                if (side.seconds - point[0] > JUMP_WITHIN_S || point[0] < SETTLED_S) return false;
+                // Mit dem Strom ändert sich auch die Spannung, deshalb zählen nur Messungen bei gleichem Strom.
+                boolean sameCurrent = point[2] > 0 && Math.abs(side.milliamps - point[2]) * 10 <= point[2];
+                if (sameCurrent && point[1] > 0 && side.millivolts - point[1] >= side.jumpMv) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void record(Side side, boolean begins) {
+        synchronized (side.history) {
+            List<int[]> all = side.history;
+            int[] last = all.isEmpty() ? null : all.get(all.size() - 1);
+            // Nach einer Trennung geht derselbe Vorgang weiter, sonst beginnt ein neuer.
+            if (last != null && (side.over || side.seconds < last[0] || begins && side.mah < last[3])) {
+                all.clear();
+                last = null;
+            }
+            side.over = false;
+            if (last != null && side.seconds - last[0] < SAMPLE_S) return;
+            all.add(new int[] {side.seconds, side.millivolts, side.milliamps, side.mah});
+            if (all.size() <= MOST_SAMPLES) return;
+            // Bei sehr langen Vorgängen jeden zweiten alten Punkt weglassen.
+            for (int i = all.size() - 2; i > 0; i -= 2) all.remove(i);
+        }
+    }
+
+    /** Verlauf als JSON-Liste für die Oberfläche, die im Hintergrund nicht mitschreibt. */
+    String history(int number) {
+        synchronized (sides[number].history) {
+            StringBuilder text = new StringBuilder("[");
+            for (int[] point : sides[number].history) text.append(text.length() > 1 ? "," : "").append(Arrays.toString(point));
+            return text.append("]").toString();
+        }
+    }
+
+    /** true, wenn die App einen Vorgang vielleicht selbst stoppen muss und deshalb nicht einschlafen darf. */
+    boolean guardsLimit() {
+        for (Side side : sides) if (side.running && (side.limitMah > 0 || side.highMv > 0)) return true;
+        return false;
+    }
+
     private void end(int number, int how, int errorCode) {
         sides[number].running = false;
+        sides[number].over = true;
         sides[number].otherReads = 0;
-        sides[number].limitHit = false;
-        sides[number].limitMah = 0;
+        sides[number].clearGuards();
         output.ended(number, how, errorCode);
         if (!anyRunning()) output.idle();
     }
