@@ -4,6 +4,13 @@
 
 The app shows a short note for each update. This page lists all public versions, newest first.
 
+## 0.33.1 (2026-12-25)
+
+- New: the app warns you if the cells drift apart during a charge or storage run, also with the screen off. It does not stop the run. Not checked on a real charger yet.
+- New: after measuring the resistance, the app names a cell that is clearly worse than the rest.
+- New: the app warns you before the start if the charger's Safety Timer will probably end the run too early.
+- Warnings in the window before the start now stand out in color.
+
 ## 0.32.2 (2026-12-24)
 
 - New under "Options", "Charger": the charger's own limits "Safety Timer" and "Max. Capacity" are shown. The app only reads them.
@@ -95,6 +102,13 @@ There was no public version 0.17.
 ## Deutsch
 
 Die App zeigt bei jedem Update einen kurzen Hinweis. Hier stehen alle öffentlichen Versionen, die neueste zuerst.
+
+### 0.33.1 (25.12.2026)
+
+- Neu: Die App warnt dich, wenn die Zellen beim Laden oder Lagern auseinanderlaufen, auch bei dunklem Bildschirm. Sie stoppt nicht. Noch nicht am echten Ladegerät geprüft.
+- Neu: Nach der Widerstandsmessung nennt die App eine Zelle, die deutlich schlechter ist als die übrigen.
+- Neu: Vor dem Start warnt dich die App, wenn der Safety Timer im Ladegerät den Vorgang voraussichtlich zu früh beendet.
+- Warnungen im Fenster vor dem Start sind jetzt farbig hervorgehoben.
 
 ### 0.32.2 (24.12.2026)
 

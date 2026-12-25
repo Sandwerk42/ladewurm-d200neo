@@ -83,9 +83,11 @@ Beim Laden von NiMH und NiCd stoppt die App den Vorgang, wenn mehr als 1,85 V je
 - Du siehst Spannung, Strom, geladene Menge, jede Zelle und den Verlauf. Restzeit und Ladestand sind geschätzt.
 - Der rote Knopf „Stopp“ beendet den Vorgang.
 - Trennst du die Verbindung, lädt das Ladegerät allein weiter.
-- Das Ladegerät hat eigene Grenzen für Zeit und Menge, „Safety Timer“ und „Max Kapazität“ (Englisch „Max. Capacity“). Sie wirken auch ohne Handy. Die App zeigt sie unter „Optionen“, „Ladegerät“, ändern kannst du sie nur am Gerät unter „Funktionseinstellung“ (Englisch „Task Parameters“).
+- Das Ladegerät hat eigene Grenzen für Zeit und Menge, „Safety Timer“ und „Max Kapazität“ (Englisch „Max. Capacity“). Sie wirken auch ohne Handy. Die App zeigt sie unter „Optionen“, „Ladegerät“, ändern kannst du sie nur am Gerät unter „Funktionseinstellung“ (Englisch „Task Parameters“). Reicht der Safety Timer voraussichtlich nicht, warnt dich die App vor dem Start.
 
-**Innenwiderstand:** Tippe auf „Widerstand messen“, solange nichts läuft. Das dauert etwa 6 Sekunden. Je kleiner der Wert, desto besser. Wichtig ist der Vergleich mit früheren Messungen und zwischen den Zellen.
+**Zellen laufen auseinander?** Wächst beim Laden oder Lagern der Unterschied zwischen den Zellen um 50 mV (bei LiFe 100 mV), meldet sich die App einmal. Sie stoppt nicht. Sieh dann nach dem Akku und dem Balancer-Stecker. Das klappt nur, solange die App verbunden ist, und ist noch nicht am echten Ladegerät geprüft.
+
+**Innenwiderstand:** Tippe auf „Widerstand messen“, solange nichts läuft. Das dauert etwa 6 Sekunden. Je kleiner der Wert, desto besser. Wichtig ist der Vergleich mit früheren Messungen und zwischen den Zellen. Ist eine Zelle deutlich schlechter als die übrigen, nennt die App sie.
 
 ## Meldung aufs Handy
 

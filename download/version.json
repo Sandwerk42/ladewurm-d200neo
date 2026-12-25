@@ -1,7 +1,7 @@
 {
-  "versionCode": 37,
-  "versionName": "0.32.2",
-  "notes": "New: show the charger's own limits, use the buttons on the charger while the app is connected, runs started at the charger are recognized.",
-  "notesDe": "Neu: eigene Grenzen des Ladegeräts anzeigen, Tasten am Ladegerät trotz Verbindung benutzen, am Ladegerät gestartete Vorgänge werden erkannt.",
-  "sha256": "ca100edf2f6d4e7473bac8d2077d30b3bd00b2432a568207076d8017a85272da"
+  "versionCode": 39,
+  "versionName": "0.33.1",
+  "notes": "New: warnings if the cells drift apart while charging, if one cell is clearly weaker, and if the charger's Safety Timer will probably be too short.",
+  "notesDe": "Neu: Warnungen, wenn die Zellen beim Laden auseinanderlaufen, eine Zelle deutlich schwächer ist oder der Safety Timer im Ladegerät voraussichtlich nicht reicht.",
+  "sha256": "9133a008a2d6b90a4d92ef73db2ecca49490fc0bd6e600b6e1bfaac645ae265a"
 }

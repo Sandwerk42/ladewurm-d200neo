@@ -456,3 +456,40 @@ test('Einstellungen des Ladegeräts lesen und Tasten freigeben', () => {
   assert.equal(p.loggedAnswer([0x0f, 4, 6, 0, 1, 7]), '0f 04 06 00 01 07');
   assert.equal(p.loggedAnswer(reply(1, 0, 120, 1, 0x13, 0x88, 0x77)), '0f 22 5a 01 00 01 00 78 01 13 88 …');
 });
+
+test('Safety Timer: warnt, wenn der Vorgang voraussichtlich länger dauert', () => {
+  const big = { ...pack, capacity: 8500, chargeA: 1 };
+  const warn = (battery, mode, cells, minutes = 240, own = 0) => p.timerWarning(battery, mode, cells, minutes, own);
+  assert.match(warn(big, 'balance', [3850, 3850, 3850]), /etwa 4:\d\d h.*nach 240 min/);
+  assert.equal(warn({ ...big, chargeA: 3 }, 'balance', [3850, 3850, 3850]), '');
+  assert.equal(warn(big, 'balance', [3850, 3850, 3850], 0), '');
+  assert.equal(warn(big, 'balance', [3850, 3850, 3850], null), '');
+  assert.equal(warn(big, 'balance', [3850, 3850, 3850], 240, 500), '');
+  // Zum Lagern zählt der Entladestrom, wenn der Akku voller ist als das Ziel.
+  assert.match(warn({ ...big, chargeA: 8 }, 'storage', [4200, 4200, 4200]), /5:\d\d h/);
+  assert.equal(warn(big, 'storage', [3790, 3790, 3790]), '');
+  assert.match(warn(big, 'discharge', [4200, 4200, 4200]), /8:\d\d h/);
+  // Ohne bekannten Ladestand zählt der längste Fall. Der geprüfte NiMH-Akku brauchte 2:12 h.
+  const nimh = { ...pack, type: 'NiMH', cells: 6, capacity: 3000, chargeA: 1.5 };
+  assert.equal(warn(nimh, 'charge', []), '');
+  assert.match(warn(nimh, 'charge', [], 120), /bis zu 2:10 h/);
+  assert.match(warn({ ...big, type: 'LiHV' }, 'balance', [3850, 3850, 3850]), /bis zu 8:30 h/);
+});
+
+test('Schwache Zelle nach der Widerstandsmessung', () => {
+  const weak = (...mohms) => p.weakCells(mohms).map(({ cell }) => cell);
+  // Am echten Ladegerät gemessen, gesunder Akku.
+  assert.deepEqual(weak(5.5, 5.5, 5.0), []);
+  assert.deepEqual(weak(5.1, 5.1, 5.1), []);
+  assert.deepEqual(p.weakCells([5, 12, 6]), [{ cell: 2, mohm: 12, others: 5.5 }]);
+  assert.deepEqual(weak(1.5, 1.5, 3), []);
+  assert.deepEqual(weak(40, 50, 45), []);
+  assert.deepEqual(weak(20, 40), [2]);
+  assert.deepEqual(weak(5, null, 12), [3]);
+  assert.deepEqual(weak(12), []);
+  assert.deepEqual(weak(null, null), []);
+});
+
+test('Abstand der Zellen: Grenze nach Akkutyp und Funktion', () => {
+  assert.deepEqual([['LiPo', 'balance'], ['LiIon', 'storage'], ['LiFe', 'charge'], ['LiPo', 'discharge'], ['NiMH', 'charge'], [undefined, 'balance'], ['LiPo', undefined]].map(([type, mode]) => p.driftLimit(type, mode)), [50, 50, 100, 0, 0, 0, 0]);
+});

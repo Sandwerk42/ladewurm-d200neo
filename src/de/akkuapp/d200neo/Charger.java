@@ -31,6 +31,7 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
     private static final int LOST_NOTE = 2;
     private static final int REMIND_NOTE = 3;
     private static final int RESULT_NOTE = 10; // plus Nummer der Seite
+    private static final int DRIFT_NOTE = 20; // plus Nummer der Seite
     private static final String RUN_CHANNEL = "run";
     private static final String RESULT_CHANNEL = "result";
     private static final String REMIND_CHANNEL = "remind";
@@ -131,11 +132,12 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
         else if (watch.anyRunning()) keepAlive();
     }
 
-    void setRunInfo(int side, String label, long finish, int limitMah, boolean ownLimit, int highMv, int jumpMv) {
+    void setRunInfo(int side, String label, long finish, int limitMah, boolean ownLimit, int highMv, int jumpMv, int driftMv) {
         watch.sides[side].limitMah = limitMah;
         watch.sides[side].ownLimit = ownLimit;
         watch.sides[side].highMv = highMv;
         watch.sides[side].jumpMv = jumpMv;
+        watch.sides[side].driftMv = driftMv;
         labels[side] = label;
         finishAt[side] = finish;
         if (watch.guardsLimit()) keepAlive();
@@ -231,6 +233,7 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
     @Override
     public void started(int side) {
         notes.cancel(RESULT_NOTE + side);
+        notes.cancel(DRIFT_NOTE + side);
         // Läuft die andere Seite schon, bleibt deren Abstand.
         if (!watch.sides[1 - side].running) remindedAt = now();
         main.removeCallbacks(tick);
@@ -273,6 +276,14 @@ class Charger implements ChargerLink.Listener, RunWatch.Output {
     public void stopFailed(int side) {
         result(RESULT_NOTE + side, label(side), text("stopFailed"));
         if (page != null) page.onLinkEvent("stopFailed", side == 0 ? "A" : "B", "");
+    }
+
+    @Override
+    public void drifted(int side, int fromMv, int toMv, int cell) {
+        String body = fill(text("driftText"), "" + fromMv, "" + toMv);
+        if (cell > 0) body += " " + fill(text("driftCell"), "" + cell);
+        result(DRIFT_NOTE + side, fill(text("drift"), label(side)), body + " " + text("driftAdvice"));
+        if (page != null) page.onLinkEvent("drift", side == 0 ? "A" : "B", fromMv + "," + toMv + "," + cell);
     }
 
     @Override

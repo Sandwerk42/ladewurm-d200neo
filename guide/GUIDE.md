@@ -83,9 +83,11 @@ When charging NiMH and NiCd, the app stops the run if there is more than 1.85 V 
 - You see voltage, current, charged amount, each cell and the history. Time left and charge level are estimates.
 - The red "Stop" button ends the run.
 - If you disconnect, the charger carries on by itself.
-- The charger has its own limits for time and amount, "Safety Timer" and "Max. Capacity". They also work without the phone. The app shows them under "Options", "Charger". You can only change them on the charger under "Task Parameters".
+- The charger has its own limits for time and amount, "Safety Timer" and "Max. Capacity". They also work without the phone. The app shows them under "Options", "Charger". You can only change them on the charger under "Task Parameters". If the Safety Timer will probably be too short, the app warns you before the start.
 
-**Internal resistance:** Tap "Measure resistance" while nothing is running. It takes about 6 seconds. Lower is better. What matters is the comparison with earlier measurements and between the cells.
+**Cells drifting apart?** If the difference between the cells grows by 50 mV (100 mV for LiFe) during a charge or storage run, the app notifies you once. It does not stop the run. Check the battery and the balance plug. This only works while the app is connected and has not been checked on a real charger yet.
+
+**Internal resistance:** Tap "Measure resistance" while nothing is running. It takes about 6 seconds. Lower is better. What matters is the comparison with earlier measurements and between the cells. If one cell is clearly worse than the rest, the app names it.
 
 ## Phone notifications
 

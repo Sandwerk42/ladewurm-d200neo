@@ -17,6 +17,7 @@ public class RunWatchTest {
         @Override public void started(int side) { events.add("started" + side); }
         @Override public void ended(int side, int how, int code) { events.add("ended" + side + ":" + how + ":" + code); }
         @Override public void stopFailed(int side) { events.add("stopFailed" + side); }
+        @Override public void drifted(int side, int from, int to, int cell) { events.add("drift" + side + ":" + from + ":" + to + ":" + cell); }
         @Override public void lost() { events.add("lost"); }
         @Override public void back() { events.add("back"); }
         @Override public void idle() { events.add("idle"); }
@@ -72,6 +73,7 @@ public class RunWatchTest {
             @Override public void started(int side) { }
             @Override public void ended(int side, int reason, int code) { how[0] = reason; }
             @Override public void stopFailed(int side) { throw new AssertionError("Stopp"); }
+            @Override public void drifted(int side, int from, int to, int cell) { throw new AssertionError("Zellen"); }
             @Override public void lost() { throw new AssertionError("verloren"); }
             @Override public void back() { }
             @Override public void idle() { }
@@ -103,6 +105,58 @@ public class RunWatchTest {
         for (int i = 2; i < 35; i++) f[35] += f[i];
         now += 1000;
         watch.onData(f, now);
+    }
+
+    private void cells(int seconds, int... mv) {
+        byte[] f = status(A, 1, 0, 100);
+        f[7] = (byte) (seconds >> 8); f[8] = (byte) seconds;
+        for (int i = 0; i < mv.length; i++) { f[17 + 2 * i] = (byte) (mv[i] >> 8); f[18 + 2 * i] = (byte) mv[i]; }
+        f[35] = 0;
+        for (int i = 2; i < 35; i++) f[35] += f[i];
+        now += 1000;
+        watch.onData(f, now);
+    }
+
+    /** Zellen, die beim Laden auseinanderlaufen. */
+    private static void drift() {
+        RunWatchTest t = new RunWatchTest();
+        t.watch.onReady(t.now);
+        t.cells(5, 3800, 3900, 3800);
+        t.watch.sides[A].driftMv = 50;
+        t.cells(50, 3800, 3900, 3800);
+        t.cells(70, 3850, 3855, 3850);
+        t.cells(600, 3900, 3906, 3950);
+        t.expect("bis 49 mV Zuwachs keine Warnung", "started0");
+        t.cells(610, 3900, 3904, 3960);
+        t.cells(630, 3900, 3904, 3960);
+        t.cells(635, 3900, 3904, 3910);
+        t.cells(640, 3900, 3904, 3960);
+        t.cells(669, 3900, 3904, 3960);
+        t.expect("kurze Ausreißer zählen nicht");
+        t.cells(670, 3900, 3904, 3962);
+        t.cells(720, 3900, 3904, 3999);
+        t.expect("Zellen laufen auseinander, eine Warnung", "drift0:5:62:3");
+        t.cells(3, 3900, 3900, 3990);
+        t.cells(90, 3900, 3901, 3990);
+        t.cells(900, 3900, 3901, 4000);
+        t.expect("neuer Vorgang am Ladegerät, von Anfang an ungleich");
+        t.cells(1000, 3900, 3901, 4050);
+        t.cells(1040, 3900, 3901, 4050);
+        t.expect("und wächst weiter", "drift0:90:150:3");
+
+        t = new RunWatchTest();
+        t.watch.onReady(t.now);
+        t.cells(5, 3800, 3801);
+        t.watch.sides[A].driftMv = 50;
+        t.cells(70, 3800, 3801);
+        t.cells(500, 3800, 3870);
+        t.cells(540, 3800, 3870);
+        t.expect("zwei Zellen, keine wird genannt", "started0", "drift0:1:70:0");
+
+        t = new RunWatchTest();
+        t.watch.onReady(t.now);
+        for (int s = 5; s < 900; s += 10) t.cells(s, 3800, 3800 + s);
+        t.expect("ohne Grenze keine Warnung", "started0");
     }
 
     private static RunWatchTest nickel() {
@@ -177,6 +231,7 @@ public class RunWatchTest {
     public static void main(String[] none) {
         shortRunBefore();
         hiddenRun();
+        drift();
         voltages();
         RunWatchTest t = running(A);
         t.watch.onData(status(A, 3, 2, 8), t.now);

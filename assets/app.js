@@ -126,6 +126,10 @@ function sendNoteTexts() {
     ownLimitText: t(OWN_LIMIT_TEXT),
     voltageText: t(VOLTAGE_TEXT),
     stopFailed: t(STOP_FAILED_TEXT),
+    drift: t('Zellen laufen auseinander: {0}'),
+    driftText: t(DRIFT_TEXT),
+    driftCell: t(DRIFT_CELL),
+    driftAdvice: t(DRIFT_ADVICE),
     lost: t('Verbindung zum Ladegerät verloren'),
     lostText: t('Der Vorgang läuft dort vermutlich weiter. Ob er fertig wird, sieht die App gerade nicht. Bitte nachsehen.'),
     killed: t('Überwachung unterbrochen'),
@@ -138,6 +142,9 @@ const LIMIT_TEXT = 'Die App hat gestoppt, weil 130 Prozent der Kapazität gelade
 const OWN_LIMIT_TEXT = 'Die App hat bei {0} mAh gestoppt, wie du es eingestellt hast.';
 const VOLTAGE_TEXT = 'Die App hat gestoppt, weil die Spannung unmöglich hoch oder plötzlich stark gestiegen ist. Oft ist ein Stecker lose oder eine Zelle defekt. Trenne den Akku, prüfe Stecker und Kabel und fühl, ob er heiß ist. Lade ihn nicht einfach weiter.';
 const STOP_FAILED_TEXT = 'Die App wollte stoppen, aber das Ladegerät läuft weiter. Bitte sofort am Ladegerät stoppen!';
+const DRIFT_TEXT = 'Der Unterschied zwischen den Zellen ist von {0} auf {1} mV gewachsen.';
+const DRIFT_CELL = 'Zelle {0} weicht am stärksten ab.';
+const DRIFT_ADVICE = 'Vielleicht ist eine Zelle schwächer, oder der Balancer-Stecker hat schlechten Kontakt. Die App stoppt nicht. Sieh nach und stoppe, wenn der Unterschied weiter wächst oder der Akku warm oder dick wird.';
 
 const sharedInfo = { A: '', B: '' };
 
@@ -157,7 +164,8 @@ function shareRunInfo(side) {
   if (sharedInfo[side] === label + finish) return;
   sharedInfo[side] = label + finish;
   const { high = 0, jump = 0 } = jobs[side]?.guard || {};
-  window.Ladegeraet.setRunInfo(side, label, String(finish), String(jobs[side]?.limit || 0), Boolean(jobs[side]?.own), String(high), String(jump));
+  window.Ladegeraet.setRunInfo(side, label, String(finish), String(jobs[side]?.limit || 0), Boolean(jobs[side]?.own), String(high), String(jump),
+    String(driftLimit(jobs[side]?.type || running?.type, mode)));
 }
 
 /** Android ruft das auch auf, wenn man aus den Einstellungen zurückkommt. */
@@ -283,6 +291,12 @@ function onLinkEvent(type, value, extra) {
   }
   const alarm = { limit: LIMIT_TEXT, voltage: VOLTAGE_TEXT, stopFailed: STOP_FAILED_TEXT }[type];
   if (type === 'ownLimit') tell(`${t('Seite {0}', value)}: ${t(OWN_LIMIT_TEXT, extra)}`);
+  if (type === 'drift') {
+    const [from, to, cell] = extra.split(',').map(Number);
+    const text = [`${t('Seite {0}', value)}:`, t(DRIFT_TEXT, from, to), ...(cell ? [t(DRIFT_CELL, cell)] : []), t(DRIFT_ADVICE)].join(' ');
+    log(text);
+    tell(text);
+  }
   if (alarm) tell(`${t('Seite {0}', value)}: ${t(alarm)}`);
   if (type === 'error') {
     disconnected();
@@ -537,12 +551,16 @@ async function tell(text) {
 
 let settings = null; // Eigene Grenzen des Ladegeräts, null solange unbekannt.
 let settingsRead = false;
+let settingsMissed = 0;
 
-/** Liest die eigenen Grenzen je Verbindung und bei jedem Öffnen der Optionen, denn sie lassen sich am Gerät ändern. */
+/** Liest die eigenen Grenzen je Verbindung und bei jedem Öffnen der Optionen oder eines Akkus, denn sie lassen sich am Gerät ändern. */
 async function readSettings() {
   if (busy || settingsRead) return;
   settingsRead = true;
   const answer = await request(settingsFrame());
+  // Geht eine Abfrage verloren, fehlte sonst auch die Warnung vor dem Start.
+  if (!answer && ++settingsMissed < 3) { settingsRead = false; return; }
+  settingsMissed = 0;
   settings = answer && parseSettings(answer);
   renderSettings();
 }
@@ -746,7 +764,9 @@ async function startSide(side, battery, mode, own = 0) {
 }
 
 function ask(text, yes, no = t('Abbrechen')) {
-  $('askText').textContent = text;
+  // Warnungen fallen sonst zwischen den übrigen Absätzen nicht auf.
+  const alarm = t('Achtung: {0}', '');
+  $('askText').replaceChildren(...text.split(/(?<=\n\n)/).map(part => element('span', part, part.startsWith(alarm) ? 'alarm' : '')));
   $('askYes').textContent = yes;
   $('askYes').hidden = !yes;
   $('askNo').textContent = yes ? no : 'OK';
@@ -803,6 +823,8 @@ async function startPicked() {
   const warnings = [];
   if (tooStrong) warnings.push(t('Achtung: {0}', tooStrong));
   if (spread > 200) warnings.push(t('Achtung: Die Zellen liegen {0} mV auseinander.', spread));
+  const slow = timerWarning(battery, mode, cells, settings?.minutes, own);
+  if (slow) warnings.push(t('Achtung: {0}', slow));
   // NiMH ist am echten Ladegerät geprüft.
   if (battery.type === 'NiMH') warnings.push(t('Vergleiche gleich nach dem Start Typ, Zellenzahl und Strom mit dem Display.'));
   else if (!hasBalancer(battery.type)) warnings.push(t('Achtung: {0} ist noch nie am echten Ladegerät getestet. Vergleiche gleich nach dem Start Typ, Zellenzahl und Strom mit dem Display.', battery.type));
@@ -832,6 +854,8 @@ function show(name) {
   if (view === 'camera' && name !== 'camera') stopCamera();
   view = name;
   if (name !== 'list') hideUndo();
+  // Der Safety Timer lässt sich am Ladegerät ändern, vor einem Start deshalb mit der nächsten Abfrage neu lesen.
+  if (name === 'use') settingsRead = false;
   for (const id of VIEWS) $(id).hidden = id !== name;
   const tab = ['use', 'form', 'qr', 'labelPick', 'sticker'].includes(name) ? 'list' : name === 'guide' ? 'options' : name;
   for (const button of $('nav').children) button.setAttribute('aria-current', button.dataset.view === tab ? 'page' : 'false');
@@ -1209,6 +1233,7 @@ function renderLive() {
     return line;
   }));
   if (s.cells.length) $('spread').textContent = t('Größter Unterschied: {0} mV', Math.max(...s.cells) - Math.min(...s.cells));
+  $('weak').textContent = measured ? weakText(measured.cells) : '';
   if (!$('liveChart').hidden) renderCharts();
 }
 
@@ -1298,6 +1323,9 @@ async function measure() {
   }
 }
 
+/** Ein Satz je Zelle, die beim Innenwiderstand deutlich schlechter ist als die übrigen. */
+const weakText = mohms => weakCells(mohms).map(({ cell, mohm, others }) => t('Zelle {0} hat {1} mΩ, der Rest etwa {2} mΩ. Vielleicht ist sie schwächer oder gealtert, oder ihr Kontakt am Balancer-Stecker ist schlecht. Steck den Akku neu an und miss noch einmal.', cell, decimal(mohm, 1), decimal(others, 1))).join(' ');
+
 const ohms = value => value === null ? t('kein Wert') : decimal(value, 1) + ' mΩ';
 
 function row(tag, values) {
@@ -1315,6 +1343,8 @@ function renderMeasurements() {
   latest.append(row('th', [t('Messung {0}', date(list[0].at)), t('Spannung'), t('Innenwiderstand')]));
   list[0].cells.forEach((cell, i) => latest.append(row('td', [t('Zelle {0}', i + 1), decimal(cell.mv / 1000, 3) + ' V', ohms(cell.mohm)])));
   $('measured').append(latest);
+  const weak = weakText(list[0].cells.map(cell => cell.mohm));
+  if (weak) $('measured').append(element('p', weak, 'weak'));
   const older = list.slice(1, 6).filter(m => m.cells.some(cell => cell.mohm !== null));
   if (!older.length) return;
   const history = document.createElement('table');

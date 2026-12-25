@@ -307,6 +307,28 @@ function secondsToLimit(left, limitMah, s) {
   return Math.min(left, Math.max(0, limitMah - s.capacity) / 1000 / s.amps * 3600);
 }
 
+/**
+ * Warnt vor dem Start, wenn der Vorgang voraussichtlich länger dauert, als der Safety Timer im Ladegerät erlaubt. Sonst leer.
+ * minutes ist dessen Wert, 0 heißt aus. own ist die eigene Stoppgrenze in mAh oder 0.
+ */
+function timerWarning(battery, mode, cells, minutes, own = 0) {
+  if (!minutes) return '';
+  const { type, capacity } = battery;
+  const p = program(battery, mode);
+  const plan = cells.length ? runPlan(battery, mode, cells) : null;
+  const empties = mode === 'discharge' || mode === 'storage' && cells.length > 0 && mean(cells) > p.upper;
+  const amps = (empties ? p.discharge : p.charge) / 10;
+  let seconds;
+  if (plan) seconds = secondsLeft({ ...plan, amps }, mode, { seconds: 60, amps, capacity: 0, cells }, []);
+  // Ohne bekannten Ladestand zählt der längste Fall. Nickel und Blei brauchen beim Laden etwas mehr als ihre Kapazität.
+  else seconds = capacity * (mode === 'storage' ? 0.6 : empties || hasBalancer(type) ? 1 : 1.1) / 1000 / amps * 3600;
+  seconds = secondsToLimit(seconds, own, { capacity: 0, amps });
+  // Die Schätzung ist ungenau, deshalb schon kurz davor warnen.
+  if (seconds === null || seconds < minutes * 60 * 0.9) return '';
+  const [time, unit] = roughTime(seconds);
+  return `${plan || own ? t('Das dauert etwa {0} {1}.', time, unit) : t('Das dauert je nach Ladestand bis zu {0} {1}.', time, unit)} ${t('Der Safety Timer im Ladegerät bricht nach {0} min ab, dann ist der Vorgang vielleicht noch nicht fertig. Verträgt der Akku mehr Strom, stell ihn höher ein. Sonst erhöhe den Timer am Ladegerät.', minutes)}`;
+}
+
 /** Restzeit gerundet als [Zahl, Einheit], damit sie nicht genauer aussieht, als sie ist. */
 function roughTime(seconds) {
   const minutes = seconds / 60;
@@ -346,6 +368,19 @@ function resistance(f, i) {
 
 /** Innenwiderstand des ganzen Akkus. */
 const totalResistance = f => f.length > 8 ? resistance(f, 6) : null;
+
+/**
+ * Zellen mit deutlich höherem Innenwiderstand als die übrigen: [{ cell, mohm, others }], cell zählt ab 1.
+ * Eigene, vorsichtige Schwelle: anderthalbmal so hoch und mindestens 3 mOhm mehr. Kleinere Abstände können am Stecker liegen.
+ */
+function weakCells(mohms) {
+  return mohms.flatMap((mohm, i) => {
+    const rest = mohms.filter((value, k) => k !== i && value).sort((a, b) => a - b);
+    if (!mohm || !rest.length) return [];
+    const others = (rest[Math.floor((rest.length - 1) / 2)] + rest[Math.ceil((rest.length - 1) / 2)]) / 2;
+    return mohm >= others * 1.5 && mohm - others >= 3 ? [{ cell: i + 1, mohm, others }] : [];
+  });
+}
 
 /** Spannung (mV) und Innenwiderstand (mOhm) je Zelle. */
 function parseMeasurement(f) {
@@ -437,6 +472,13 @@ function ownLimit(battery, input) {
   return { mah: fits ? mah : 0, max, problem: fits ? '' : t('{0}: {1} bis {2}.', t('Stopp bei'), OWN_LIMIT_MIN, `${max} mAh`) };
 }
 const OWN_LIMIT_MIN = 10;
+
+/**
+ * Um so viele mV darf der Abstand der Zellen beim Laden wachsen, bevor die App warnt. 0 heißt nicht prüfen.
+ * Eigene Schätzung: Kurz vor voll steigt die Spannung steil, dann wächst der Abstand auch bei gesunden Akkus etwas, bei
+ * LiFe am meisten. Beim Entladen gilt das am Ende noch stärker, deshalb dort keine Warnung.
+ */
+const driftLimit = (type, mode) => !type || !mode || mode === 'discharge' || !hasBalancer(type) ? 0 : type === 'LiFe' ? 100 : 50;
 
 /**
  * Sicherung für NiMH und NiCd: Ohne Balancer-Stecker sieht das Ladegerät weder eine defekte Zelle noch einen schlechten Kontakt.
@@ -711,5 +753,5 @@ function keyPoints(points) {
 const suggestedDischarge = capacity => Math.min(1, Math.max(0.1, Math.floor(capacity / 200 + 1e-6) / 10));
 
 if (typeof module !== 'undefined') {
-  module.exports = { program, chargeLimit, ownLimit, OWN_LIMIT_MIN, supports, runPlan, secondsLeft, secondsToLimit, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, settingsFrame, parseSettings, freeKeysFrame, parseStatus, programMatches, startBlockers, typeDoubt, batteryProblems, FrameReader, toQrText, fromQrText, stickerNumber, stickersOf, setStickers, axisTicks, withoutGaps, voltageGuard, keyPoints, typeWithoutCells, needsSwitch, switchBlockers, switchBattery };
+  module.exports = { timerWarning, weakCells, driftLimit, program, chargeLimit, ownLimit, OWN_LIMIT_MIN, supports, runPlan, secondsLeft, secondsToLimit, roughTime, chargeLevel, startValues, withoutPrivate, loggedAnswer, forOneRun, toFileText, compareFile, suggestedDischarge, currentWarning, wattHours, measureFrame, parseMeasurement, parseProgram, totalResistance, validCode, codeAccepted, startFrame, stopFrame, statusFrame, programFrame, settingsFrame, parseSettings, freeKeysFrame, parseStatus, programMatches, startBlockers, typeDoubt, batteryProblems, FrameReader, toQrText, fromQrText, stickerNumber, stickersOf, setStickers, axisTicks, withoutGaps, voltageGuard, keyPoints, typeWithoutCells, needsSwitch, switchBlockers, switchBattery };
 }

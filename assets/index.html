@@ -24,7 +24,7 @@
     <button id="pick" class="main">Akku auswählen</button>
     <button id="liveMeasure"></button>
   </section>
-  <section id="liveCells" class="card"><h2>Zellen</h2><div id="cellRows"></div><p id="spread"></p></section>
+  <section id="liveCells" class="card"><h2>Zellen</h2><div id="cellRows"></div><p id="spread"></p><p id="weak" class="weak" role="status"></p></section>
   <section id="liveChart" class="card"><h2>Verlauf</h2><div id="charts"></div></section>
 </main>
 
@@ -127,10 +127,10 @@
     <p id="about">Entwickelt von Sandwerk42 mit Claude, der KI von Anthropic. Ladewurm ist ein privates Projekt und kein Produkt von Anthropic.</p>
     <h2>Testversion</h2>
     <p>Getestet mit: SkyRC D200neo, Modell 100196, Hardware 1.00, Firmware 3.26. Andere Geräte und Versionen sind nicht geprüft.</p>
-    <p>Am echten Ladegerät geprüft: Verbinden, Live-Daten, Balance-Laden auf Seite A und B, auch mit gesenkter Zielspannung, beide Seiten gleichzeitig, Lagern, Stopp, eigene Stoppgrenze, Erinnerung und Stoppmeldung bei dunklem Bildschirm, Widerstand messen auf Seite A, NiMH laden und entladen auf Seite A, Seite A von NiMH auf LiIon oder LiPo umstellen, Tasten am Ladegerät freigeben.</p>
+    <p>Am echten Ladegerät geprüft: Verbinden, Live-Daten, Balance-Laden auf Seite A und B, auch mit gesenkter Zielspannung, beide Seiten gleichzeitig, Lagern, Stopp, eigene Stoppgrenze, Erinnerung und Stoppmeldung bei dunklem Bildschirm, Widerstand messen auf Seite A, NiMH laden und entladen auf Seite A, Seite A von NiMH auf LiIon oder LiPo umstellen, Tasten am Ladegerät freigeben, Warnung bei zu kurzem Safety Timer.</p>
     <p>Gedruckte QR-Codes ab 10 mm geprüft: Tintenstrahldrucker auf normalem Papier, gescannt mit Samsung Galaxy S10 und S22 Ultra.</p>
     <p>SkyRC-Aufkleber mitbenutzen: bisher nur mit einem Aufkleber geprüft, noch nicht auf einem echten Handy.</p>
-    <p>Noch nicht geprüft: Laden ohne Balance, Lithium-Akkus entladen, NiCd und Pb.</p>
+    <p>Noch nicht geprüft: Laden ohne Balance, Lithium-Akkus entladen, NiCd und Pb, Warnung bei auseinanderlaufenden Zellen und bei einer schwachen Zelle.</p>
     <h2>Quellen und Dank</h2>
     <p>Ohne diese offenen Projekte gäbe es Ladewurm nicht:</p>
     <ul id="credits">
@@ -138,6 +138,8 @@
       <li>SkyCharger: Fehlercodes, Gerätedaten und Werte für den geschätzten Ladestand</li>
       <li>pyskyrc: Startbefehle für NiMH, NiCd und Pb</li>
       <li>ha-skyrc-q200neo: Befehl zum Freigeben der Tasten</li>
+      <li>ChargerDash: Idee, vor auseinanderlaufenden und schwachen Zellen zu warnen</li>
+      <li>SITREP91: Idee, den Safety Timer mit Strom und Kapazität zu vergleichen</li>
       <li>jsQR: liest die QR-Codes</li>
       <li>qrcode-generator: erzeugt die QR-Codes</li>
     </ul>

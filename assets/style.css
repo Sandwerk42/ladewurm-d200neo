@@ -182,3 +182,5 @@ button.side:not([aria-pressed=true]){background:none}
 #credits{margin:8px 0;padding-left:20px}
 #credits li{margin-bottom:6px;overflow-wrap:anywhere}
 dl.pair{grid-template-columns:1fr 1fr;margin:8px 0}
+.weak{color:var(--ink);font-weight:600}.weak:empty{display:none}
+#askText .alarm{color:var(--bad);font-weight:600}
